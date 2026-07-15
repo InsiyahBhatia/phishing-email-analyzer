@@ -8,9 +8,9 @@ Upload a `.eml` file and get instant threat intelligence enrichment, AI-generate
 
 ## Screenshots
 
-| Dashboard | Investigation Detail |
-|-----------|---------------------|
-| ![Dashboard](screenshots/dashboard-overview.png) | ![Detail](screenshots/investigation-detail.png) |
+| Dashboard | Investigation Details |
+|-----------|----------------------|
+| ![Dashboard](screenshots/dashboard-overview.png) | ![Details](screenshots/investigation-details.png) |
 
 | Workflow Canvas | Slack Alert |
 |----------------|-------------|

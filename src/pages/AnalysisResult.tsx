@@ -133,7 +133,8 @@ function ThreatIntelTable({ sources }: { sources: any[] }) {
               const rep = typeof s.reputation === 'number'
                 ? (s.reputation < 0 ? 'Malicious' : s.reputation > 50 ? 'Clean' : 'Unknown')
                 : s.reputation || 'Unknown';
-              const repColor = rep === 'Malicious' ? 'text-red-400' : rep === 'Clean' ? 'text-emerald-400' : 'text-zinc-300';
+              const repLower = rep.toLowerCase();
+              const repColor = repLower === 'malicious' ? 'text-red-400' : repLower === 'suspicious' ? 'text-amber-400' : repLower === 'clean' || repLower === 'trusted' ? 'text-emerald-400' : 'text-zinc-300';
               return (
                 <tr key={i} className="border-b border-white/[0.03] last:border-0">
                   <td className="py-1.5 font-medium text-zinc-300">{s.source}</td>

@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
 
 interface ThreatSource {
   source: string;
@@ -9,13 +8,19 @@ interface ThreatSource {
   category: string;
 }
 
+interface AggregatedSource {
+  source: string;
+  short: string;
+  avgConfidence: number;
+  totalDetections: number;
+  reputation: string;
+  count: number;
+}
+
 const SHORT: Record<string, string> = {
-  VirusTotal: 'VT',
-  VT: 'VT',
-  'AlienVault OTX': 'OTX',
-  OTX: 'OTX',
-  AbuseIPDB: 'AIP',
-  AIP: 'AIP',
+  VirusTotal: 'VT', VT: 'VT',
+  'AlienVault OTX': 'OTX', OTX: 'OTX',
+  AbuseIPDB: 'AIP', AIP: 'AIP',
 };
 
 function repColor(rep: string) {
@@ -32,22 +37,46 @@ function repBg(rep: string) {
   return 'bg-zinc-500/10';
 }
 
+function aggregate(investigations: any[]): AggregatedSource[] {
+  const map: Record<string, { conf: number; det: number; count: number; lastRep: string }> = {};
+
+  for (const inv of investigations) {
+    const intel = inv.threatIntel || inv.threat_intel || [];
+    for (const s of intel) {
+      const key = s.source;
+      if (!map[key]) map[key] = { conf: 0, det: 0, count: 0, lastRep: '' };
+      map[key].conf += s.confidence ?? 0;
+      map[key].det += s.detections ?? 0;
+      map[key].count += 1;
+      map[key].lastRep = s.reputation || map[key].lastRep;
+    }
+  }
+
+  return Object.entries(map).map(([source, v]) => ({
+    source,
+    short: SHORT[source] || source.slice(0, 3).toUpperCase(),
+    avgConfidence: v.count > 0 ? Math.round(v.conf / v.count) : 0,
+    totalDetections: v.det,
+    reputation: v.lastRep,
+    count: v.count,
+  }));
+}
+
 export function ThreatIntelSummary() {
-  const [data, setData] = useState<ThreatSource[]>([]);
+  const [data, setData] = useState<AggregatedSource[]>([]);
 
   useEffect(() => {
     fetch('/api/dashboard/recent')
       .then(r => r.json())
       .then((rows: any[]) => {
         if (!Array.isArray(rows) || rows.length === 0) return;
-        const latest = rows[0];
-        return fetch(`/api/investigation/${latest.id}`);
+        const ids = rows.slice(0, 20).map(r => r.id);
+        return Promise.all(ids.map(id => fetch(`/api/investigation/${id}`).then(r => r.json()).catch(() => null)));
       })
-      .then(r => r?.json())
-      .then(inv => {
-        if (inv && Array.isArray(inv.threatIntel) && inv.threatIntel.length > 0) {
-          setData(inv.threatIntel);
-        }
+      .then(results => {
+        if (!results) return;
+        const valid = results.filter(r => r && !r.error);
+        if (valid.length > 0) setData(aggregate(valid));
       })
       .catch(() => {});
   }, []);
@@ -69,6 +98,7 @@ export function ThreatIntelSummary() {
     <div className="rounded-lg border border-white/[0.04] bg-[#0B1120] flex flex-col h-full">
       <div className="p-5">
         <h3 className="text-[11px] font-bold text-white uppercase tracking-wider">Threat Intelligence Summary</h3>
+        <p className="text-[10px] text-zinc-400 mt-1">Aggregated across {data[0]?.count || 0} investigations</p>
       </div>
       <div className="flex-1 overflow-x-auto">
         <table className="w-full text-sm">
@@ -77,7 +107,7 @@ export function ThreatIntelSummary() {
               <th className="px-5 py-3 font-medium">Source</th>
               <th className="px-5 py-3 font-medium">Reputation</th>
               <th className="px-5 py-3 font-medium">Detections</th>
-              <th className="px-5 py-3 font-medium">Confidence</th>
+              <th className="px-5 py-3 font-medium">Avg Confidence</th>
             </tr>
           </thead>
           <tbody>
@@ -86,14 +116,14 @@ export function ThreatIntelSummary() {
                 <td className="px-5 py-4">
                   <div className="flex items-center gap-3">
                     <span className={`w-8 h-6 rounded flex items-center justify-center text-[9px] font-bold ${repBg(row.reputation)} ${repColor(row.reputation)}`}>
-                      {SHORT[row.source] || row.source?.slice(0, 3)?.toUpperCase()}
+                      {row.short}
                     </span>
                     <span className="font-medium text-zinc-200 text-xs">{row.source}</span>
                   </div>
                 </td>
                 <td className={`px-5 py-4 text-xs font-mono ${repColor(row.reputation)}`}>{row.reputation || '—'}</td>
-                <td className="px-5 py-4 text-zinc-300 text-xs font-mono">{row.detections ?? '—'}</td>
-                <td className="px-5 py-4 text-zinc-300 text-xs font-mono">{row.confidence != null ? `${row.confidence}%` : '—'}</td>
+                <td className="px-5 py-4 text-zinc-300 text-xs font-mono">{row.totalDetections}</td>
+                <td className="px-5 py-4 text-zinc-300 text-xs font-mono">{row.avgConfidence}%</td>
               </tr>
             ))}
           </tbody>

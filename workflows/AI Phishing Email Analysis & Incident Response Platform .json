@@ -66,7 +66,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const p = $input.first().json || {};\nconst lower = (s) => String(s == null ? '' : s).trim().toLowerCase();\nconst dedupe = (arr) => {\n  const seen = {};\n  const out = [];\n  (arr || []).forEach((v) => {\n    if (v == null) return;\n    const s = String(v).trim();\n    if (!s) return;\n    const k = s.toLowerCase();\n    if (!seen[k]) { seen[k] = 1; out.push(s); }\n  });\n  return out;\n};\nconst normDomain = (d) => {\n  let s = lower(d);\n  if (!s) return '';\n  const pi = s.indexOf('://');\n  if (pi >= 0) s = s.slice(pi + 3);\n  s = s.split('/')[0].split('?')[0].split('#')[0];\n  if (s.indexOf('@') >= 0) s = s.split('@').pop();\n  s = s.split(':')[0];\n  return s;\n};\nconst urls = dedupe(p.urls || []);\nconst domainsRaw = (p.domains || []).concat(urls.map(normDomain));\nconst domains = dedupe(domainsRaw.map(normDomain).filter((x) => x));\nconst ips = dedupe(p.ip_addresses || []);\nconst emails = dedupe(p.emails || []);\nconst iocs = { urls: urls, domains: domains, ips: ips, emails: emails, attachments: p.attachments || [] };\nconst out = Object.assign({}, p);\nout.urls = urls;\nout.domains = domains;\nout.ip_addresses = ips;\nout.emails = emails;\nout.iocs = iocs;\nout.primary_domain = domains[0] || '';\nout.primary_ip = ips[0] || '';\nout.primary_url = urls[0] || '';\nreturn [{ json: out }];"
+        "jsCode": "const dedupe = (arr) => [\n    ...new Set(\n        (arr || [])\n            .filter(Boolean)\n            .map(String)\n    )\n];\n\nconst lower = (s) =>\n    String(s || '')\n        .toLowerCase();\n\nconst normDomain = (d) => {\n\n    let s = lower(d);\n\n    if (!s) return '';\n\n    if (s.includes('://')) {\n        s = s.split('://')[1];\n    }\n\n    s = s\n        .split('/')[0]\n        .split('?')[0]\n        .split('#')[0];\n\n    if (s.includes('@')) {\n        s = s.split('@').pop();\n    }\n\n    s = s.split(':')[0];\n\n    return s;\n};\n\nconst URL_REGEX =\n    /https?:\\/\\/[^\\s\"'<>]+/gi;\n\nconst DOMAIN_REGEX =\n    /\\b(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}\\b/g;\n\nconst IP_REGEX =\n    /\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b/g;\n\nconst EMAIL_REGEX =\n    /\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b/g;\n\nreturn $input.all().map((item) => {\n\n    const p = item.json || {};\n\n    const text = [\n        p.raw_headers,\n        p.plain_body,\n        p.html_body,\n        p.from,\n        p.reply_to,\n        p.return_path\n    ]\n        .filter(Boolean)\n        .join('\\n');\n\n    const urls =\n        dedupe(\n            text.match(URL_REGEX) || []\n        );\n\n    const domains =\n        dedupe([\n            ...(text.match(DOMAIN_REGEX) || []),\n            ...urls.map(normDomain)\n        ]);\n\n    const ips =\n        dedupe(\n            text.match(IP_REGEX) || []\n        );\n\n    const emails =\n        dedupe(\n            text.match(EMAIL_REGEX) || []\n        );\n\n    const attachments =\n        p.attachments || [];\n\n    return {\n        json: {\n            ...p,\n\n            urls,\n\n            domains,\n\n            ip_addresses: ips,\n\n            emails,\n\n            attachments,\n\n            iocs: {\n                urls,\n                domains,\n                ips,\n                emails,\n                attachments\n            },\n\n            primary_domain:\n                domains[0] || '',\n\n            primary_ip:\n                ips[0] || '',\n\n            primary_url:\n                urls[0] || ''\n        }\n    };\n});"
       },
       "id": "bcf3e52f-e998-429a-87bf-71c918e765d6",
       "name": "Extract IOCs",
@@ -79,7 +79,7 @@
     },
     {
       "parameters": {
-        "url": "={{ 'https://www.virustotal.com/api/v3/domains/' + ($('Extract IOCs').item.json.primary_domain || 'example.com') }}",
+        "url": "={{\n'https://www.virustotal.com/api/v3/domains/' +\n$('Extract IOCs').item.json.domains?.[0]\n}}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "virusTotalApi",
         "sendHeaders": true,
@@ -125,7 +125,7 @@
           "parameters": [
             {
               "name": "ipAddress",
-              "value": "={{ $('Extract IOCs').item.json.primary_ip || '8.8.8.8' }}"
+              "value": "={{ $('Extract IOCs').first().json.ip_addresses?.[0] }}"
             },
             {
               "name": "maxAgeInDays",
@@ -168,7 +168,7 @@
     },
     {
       "parameters": {
-        "url": "={{ 'https://otx.alienvault.com/api/v1/indicators/domain/' + ($('Extract IOCs').item.json.primary_domain || 'example.com') + '/general' }}",
+        "url": "={{\n'https://otx.alienvault.com/api/v1/indicators/domain/' +\n$('Extract IOCs').first().json.domains?.[0] +\n'/general'\n}}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "alienVaultApi",
         "sendHeaders": true,
@@ -206,7 +206,7 @@
     },
     {
       "parameters": {
-        "url": "={{ 'https://rdap.org/domain/' + ($('Extract IOCs').item.json.primary_domain || 'example.com') }}",
+        "url": "={{\n'https://rdap.org/domain/' +\n$('Extract IOCs').first().json.domains?.[0]\n}}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -365,7 +365,7 @@
     },
     {
       "parameters": {
-        "content": "AI Phishing Email Analysis & Incident Response Platform\n\nSOC automation workflow for phishing email triage and investigation. Accepts `.eml` files via webhook, parses RFC822 content using FastAPI, enriches IOCs with VirusTotal, AbuseIPDB, AlienVault OTX, and WHOIS/RDAP, and performs AI-powered analysis using Gemini.\n\nFlow:\nWebhook ΓåÆ FastAPI Parser ΓåÆ IOC Extraction ΓåÆ Threat Intelligence ΓåÆ Gemini AI ΓåÆ Risk Scoring ΓåÆ PostgreSQL ΓåÆ Response\n\nFeatures:\nΓÇó IOC extraction and threat intelligence enrichment\nΓÇó AI-generated summaries and recommendations\nΓÇó Risk scoring with severity classification\nΓÇó MITRE ATT&CK mapping (T1566, T1598)\nΓÇó Investigation timelines and Slack alerts\nΓÇó PostgreSQL-backed investigation records\nΓÇó JSON API for React dashboard integration\n\nBuilt for n8n v2.29.x (Self-Hosted) with fail-open enrichment nodes, retry logic, and graceful error handling.",
+        "content": "AI Phishing Email Analysis & Incident Response Platform\n\nSOC automation workflow for phishing email triage and investigation. Accepts `.eml` files via webhook, parses RFC822 content using FastAPI, enriches IOCs with VirusTotal, AbuseIPDB, AlienVault OTX, and WHOIS/RDAP, and performs AI-powered analysis using Gemini.\n\nFlow:\nWebhook Î“Ã¥Ã† FastAPI Parser Î“Ã¥Ã† IOC Extraction Î“Ã¥Ã† Threat Intelligence Î“Ã¥Ã† Gemini AI Î“Ã¥Ã† Risk Scoring Î“Ã¥Ã† PostgreSQL Î“Ã¥Ã† Response\n\nFeatures:\nÎ“Ã‡Ã³ IOC extraction and threat intelligence enrichment\nÎ“Ã‡Ã³ AI-generated summaries and recommendations\nÎ“Ã‡Ã³ Risk scoring with severity classification\nÎ“Ã‡Ã³ MITRE ATT&CK mapping (T1566, T1598)\nÎ“Ã‡Ã³ Investigation timelines and Slack alerts\nÎ“Ã‡Ã³ PostgreSQL-backed investigation records\nÎ“Ã‡Ã³ JSON API for React dashboard integration\n\nBuilt for n8n v2.29.x (Self-Hosted) with fail-open enrichment nodes, retry logic, and graceful error handling.",
         "height": 496,
         "width": 1152
       },
@@ -380,7 +380,7 @@
     },
     {
       "parameters": {
-        "content": "## Setup\n\n**Required Credentials:**\n- VirusTotal API (`x-apikey`)\n- AbuseIPDB API (`Key`)\n- AlienVault OTX API (`X-OTX-API-KEY`)\n- Gemini API Key\n- PostgreSQL\n- Slack (optional for alerts)\n\n**Workflow:**\nWebhook (.eml) ΓåÆ FastAPI Parser ΓåÆ Extract IOCs ΓåÆ VirusTotal ΓåÆ AbuseIPDB ΓåÆ AlienVault OTX ΓåÆ WHOIS/RDAP ΓåÆ Gemini AI ΓåÆ Risk Score ΓåÆ PostgreSQL ΓåÆ Respond\n\n**PostgreSQL:**\nStores investigation records including risk score, MITRE ATT&CK mappings, IOCs, threat intelligence, recommendations, timeline events, and report metadata.\n\n**Notes:**\n- Webhook accepts `.eml` files using binary field `email`.\n- FastAPI parser is the single source of truth for RFC822/MIME parsing.\n- Threat intelligence and AI nodes are configured to fail open with retries.\n- High-risk investigations (score ΓëÑ 70) can trigger Slack notifications.\n- Built for n8n v2.29.x (Self-Hosted).",
+        "content": "## Setup\n\n**Required Credentials:**\n- VirusTotal API (`x-apikey`)\n- AbuseIPDB API (`Key`)\n- AlienVault OTX API (`X-OTX-API-KEY`)\n- Gemini API Key\n- PostgreSQL\n- Slack (optional for alerts)\n\n**Workflow:**\nWebhook (.eml) Î“Ã¥Ã† FastAPI Parser Î“Ã¥Ã† Extract IOCs Î“Ã¥Ã† VirusTotal Î“Ã¥Ã† AbuseIPDB Î“Ã¥Ã† AlienVault OTX Î“Ã¥Ã† WHOIS/RDAP Î“Ã¥Ã† Gemini AI Î“Ã¥Ã† Risk Score Î“Ã¥Ã† PostgreSQL Î“Ã¥Ã† Respond\n\n**PostgreSQL:**\nStores investigation records including risk score, MITRE ATT&CK mappings, IOCs, threat intelligence, recommendations, timeline events, and report metadata.\n\n**Notes:**\n- Webhook accepts `.eml` files using binary field `email`.\n- FastAPI parser is the single source of truth for RFC822/MIME parsing.\n- Threat intelligence and AI nodes are configured to fail open with retries.\n- High-risk investigations (score Î“Ã«Ã‘ 70) can trigger Slack notifications.\n- Built for n8n v2.29.x (Self-Hosted).",
         "height": 716,
         "width": 584
       },
@@ -395,9 +395,11 @@
     },
     {
       "parameters": {
-        "jsCode": "const iocs = $('Extract IOCs').item.json || {};\nconst vtRaw = $('VirusTotal').item.json || {};\nconst abuseRaw = $('AbuseIPDB').item.json || {};\nconst otxRaw = $('AlienVault OTX').item.json || {};\nconst whoisRaw = $('WHOIS').item.json || {};\nconst vt = {};\nif (vtRaw.data) {\n  const attrs = vtRaw.data.attributes || {};\n  const stats = attrs.last_analysis_stats || {};\n  vt.malicious = stats.malicious || 0;\n  vt.suspicious = stats.suspicious || 0;\n  vt.harmless = stats.harmless || 0;\n  vt.undetected = stats.undetected || 0;\n  vt.reputation = attrs.reputation;\n  vt.categories = Object.values(attrs.categories || {}).slice(0, 5);\n  vt.tags = (attrs.tags || []).slice(0, 10);\n} else { vt.error = vtRaw.error || 'No data'; }\nconst abuse = {};\nif (abuseRaw.data) {\n  const d = abuseRaw.data;\n  abuse.abuse_confidence_score = d.abuseConfidenceScore;\n  abuse.total_reports = d.totalReports;\n  abuse.country = d.countryCode;\n  abuse.isp = d.isp;\n  abuse.usage_type = d.usageType;\n} else { abuse.error = abuseRaw.error || 'No data'; }\nconst otx = {};\nif (otxRaw.general) {\n  const g = otxRaw.general;\n  otx.reputation = g.reputation;\n  otx.pulse_count = g.pulse_info ? g.pulse_info.count : 0;\n  otx.top_pulses = (g.pulse_info ? g.pulse_info.pulses : []).slice(0, 3).map(p => ({name: p.name, tags: (p.tags || []).slice(0, 5)}));\n} else { otx.error = otxRaw.error || 'No data'; }\nconst whois = {};\nif (whoisRaw) {\n  whois.events = (whoisRaw.events || []).slice(0, 3);\n  whois.nameservers = (whoisRaw.nameservers || []).slice(0, 3).map(ns => ns.ldhName || ns);\n  whois.status = (whoisRaw.status || []).slice(0, 3);\n}\nreturn [{ json: {\n  from: iocs.from, to: iocs.to, subject: iocs.subject,\n  reply_to: iocs.reply_to, return_path: iocs.return_path, message_id: iocs.message_id,\n  spf: iocs.spf, dkim: iocs.dkim, dmarc: iocs.dmarc,\n  authentication_results: iocs.authentication_results, headers: iocs.headers,\n  body: (iocs.plain_body || '').slice(0, 4000),\n  urls: iocs.urls, domains: iocs.domains, ips: iocs.ip_addresses,\n  attachments: iocs.attachments,\n  virustotal: vt, abuseipdb: abuse, otx: otx, whois: whois\n}}];"
+        "mode": "runOnceForEachItem",
+        "jsCode": "const iocs = $('Extract IOCs').item.json || {};\nconst vtRaw = $('VirusTotal').item.json || {};\nconst abuseRaw = $('AbuseIPDB').item.json || {};\nconst otxRaw = $('AlienVault OTX').item.json || {};\nconst whoisRaw = $('WHOIS').item.json || {};\n\n// ------------------\n// VirusTotal\n// ------------------\n\nconst vt = {};\n\nif (!iocs.domains?.length) {\n\n    vt.error = 'No domain extracted';\n\n} else if (vtRaw.data) {\n\n    const attrs = vtRaw.data.attributes || {};\n    const stats = attrs.last_analysis_stats || {};\n\n    vt.malicious = stats.malicious || 0;\n    vt.suspicious = stats.suspicious || 0;\n    vt.harmless = stats.harmless || 0;\n    vt.undetected = stats.undetected || 0;\n\n    vt.reputation = attrs.reputation || 0;\n\n    vt.categories = Object.values(\n        attrs.categories || {}\n    ).slice(0, 5);\n\n    vt.tags = (\n        attrs.tags || []\n    ).slice(0, 10);\n\n} else {\n\n    vt.error = vtRaw.error || 'No data';\n\n}\n\n// ------------------\n// AbuseIPDB\n// ------------------\n\nconst abuse = {};\n\nif (!iocs.ip_addresses?.length) {\n\n    abuse.error = 'No IP extracted';\n\n} else if (abuseRaw.data) {\n\n    const d = abuseRaw.data;\n\n    abuse.abuse_confidence_score =\n        d.abuseConfidenceScore || 0;\n\n    abuse.total_reports =\n        d.totalReports || 0;\n\n    abuse.country =\n        d.countryCode || '';\n\n    abuse.isp =\n        d.isp || '';\n\n    abuse.usage_type =\n        d.usageType || '';\n\n} else {\n\n    abuse.error =\n        abuseRaw.error || 'No data';\n\n}\n\n// ------------------\n// AlienVault OTX\n// ------------------\n\nconst otx = {};\n\nif (!iocs.domains?.length) {\n\n    otx.error = 'No domain extracted';\n\n} else if (otxRaw.general) {\n\n    const g = otxRaw.general;\n\n    otx.reputation =\n        g.reputation || 'Unknown';\n\n    otx.pulse_count =\n        g.pulse_info?.count || 0;\n\n    otx.top_pulses =\n        (g.pulse_info?.pulses || [])\n            .slice(0, 3)\n            .map((p) => ({\n                name: p.name,\n                tags: (p.tags || []).slice(0, 5)\n            }));\n\n} else {\n\n    otx.error =\n        otxRaw.error || 'No data';\n\n}\n\n// ------------------\n// WHOIS\n// ------------------\n\nconst whois = {};\n\nif (!iocs.domains?.length) {\n\n    whois.error = 'No domain extracted';\n\n} else {\n\n    whois.events =\n        (whoisRaw.events || [])\n            .slice(0, 3);\n\n    whois.nameservers =\n        (whoisRaw.nameservers || [])\n            .slice(0, 3)\n            .map(\n                (ns) =>\n                    ns.ldhName || ns\n            );\n\n    whois.status =\n        (whoisRaw.status || [])\n            .slice(0, 3);\n\n}\n\n// ------------------\n// Final Output\n// ------------------\n\nreturn {\n    json: {\n        from: iocs.from || '',\n        to: iocs.to || '',\n        subject: iocs.subject || '',\n\n        reply_to:\n            iocs.reply_to || '',\n\n        return_path:\n            iocs.return_path || '',\n\n        message_id:\n            iocs.message_id || '',\n\n        spf:\n            iocs.spf || '',\n\n        dkim:\n            iocs.dkim || '',\n\n        dmarc:\n            iocs.dmarc || '',\n\n        authentication_results:\n            iocs.authentication_results || '',\n\n        headers:\n            iocs.headers || '',\n\n        body:\n            (\n                iocs.plain_body || ''\n            ).slice(0, 4000),\n\n        urls:\n            iocs.urls || [],\n\n        domains:\n            iocs.domains || [],\n\n        ips:\n            iocs.ip_addresses || [],\n\n        attachments:\n            iocs.attachments || [],\n\n        virustotal: vt,\n\n        abuseipdb: abuse,\n\n        otx: otx,\n\n        whois: whois\n    }\n};"
       },
       "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "mode": "runOnceForEachItem",
       "name": "Condense Enrichment",
       "type": "n8n-nodes-base.code",
       "position": [
@@ -437,7 +439,8 @@
     },
     {
       "parameters": {
-        "jsCode": "const vt = $json.data?.attributes || {};\n\nconst stats = vt.last_analysis_stats || {};\n\nconst malicious = stats.malicious || 0;\nconst suspicious = stats.suspicious || 0;\nconst harmless = stats.harmless || 0;\nconst undetected = stats.undetected || 0;\n\nconst total =\n    malicious +\n    suspicious +\n    harmless +\n    undetected;\n\nreturn {\n    source: \"VirusTotal\",\n\n    reputation:\n        vt.reputation > 0\n            ? \"Trusted\"\n            : \"Unknown\",\n\n    detections:\n        malicious + suspicious,\n\n    confidence:\n        total > 0\n            ? Math.round(\n                  (harmless / total) * 100\n              )\n            : 0,\n\n    category:\n        malicious > 0\n            ? \"Malware\"\n            : \"Benign\"\n};"
+        "mode": "runOnceForEachItem",
+        "jsCode": "const vt = $json.data?.attributes || {};\n\nconst stats =\n    vt.last_analysis_stats || {};\n\nconst malicious =\n    stats.malicious || 0;\n\nconst suspicious =\n    stats.suspicious || 0;\n\nconst harmless =\n    stats.harmless || 0;\n\nconst undetected =\n    stats.undetected || 0;\n\nconst total =\n    malicious +\n    suspicious +\n    harmless +\n    undetected;\n\nlet reputation = \"Unknown\";\n\nif (\n    typeof vt.reputation ===\n    \"number\"\n) {\n\n    if (vt.reputation > 0) {\n        reputation =\n            \"Trusted\";\n    }\n\n    if (vt.reputation < 0) {\n        reputation =\n            \"Malicious\";\n    }\n}\n\nreturn {\n    json: {\n\n        source:\n            \"VirusTotal\",\n\n        reputation,\n\n        detections:\n            malicious +\n            suspicious,\n\n        confidence:\n            total > 0\n                ? Math.round(\n                      (\n                          (harmless +\n                              malicious +\n                              suspicious) /\n                          total\n                      ) * 100\n                  )\n                : 0,\n\n        category:\n            malicious > 0\n                ? \"Malware\"\n                : suspicious > 0\n                    ? \"Suspicious\"\n                    : \"Benign\",\n\n        malicious,\n\n        suspicious,\n\n        harmless,\n\n        undetected,\n\n        total,\n\n        reputation_score:\n            vt.reputation ?? 0,\n\n        tags:\n            vt.tags || [],\n\n        categories:\n            Object.values(\n                vt.categories || {}\n            )\n    }\n};"
       },
       "id": "ed4ce2f9-5ae5-41a0-82f7-8a23ada1178f",
       "name": "VT Transform",
@@ -450,7 +453,8 @@
     },
     {
       "parameters": {
-        "jsCode": "const otx = $json;\n\nreturn {\n    source: \"AlienVault OTX\",\n\n    reputation:\n        otx.pulse_info?.count > 0\n            ? \"Suspicious\"\n            : \"Unknown\",\n\n    detections:\n        otx.pulse_info?.count || 0,\n\n    confidence:\n        otx.pulse_info?.count > 0\n            ? 85\n            : 0,\n\n    category:\n        otx.pulse_info?.count > 0\n            ? \"Threat Pulse\"\n            : \"Unknown\",\n\n    mitre:\n        (\n            otx.pulse_info?.pulses || []\n        ).flatMap(\n            p => p.mitre || []\n        ),\n\n    pulse_names:\n        (\n            otx.pulse_info?.pulses || []\n        )\n        .slice(0,3)\n        .map(\n            p => p.name\n        )\n};"
+        "mode": "runOnceForEachItem",
+        "jsCode": "const g = $json || {};\n\nconst pulseCount =\n    g.pulse_info?.count || 0;\n\nconst pulses =\n    (g.pulse_info?.pulses || [])\n        .slice(0, 3);\n\nreturn {\n    json: {\n\n        source: \"OTX\",\n\n        reputation:\n            pulseCount > 0\n                ? \"Suspicious\"\n                : \"Unknown\",\n\n        detections:\n            pulseCount,\n\n        confidence:\n            Math.min(\n                pulseCount * 10,\n                100\n            ),\n\n        category:\n            g.type_title ||\n            \"Domain\",\n\n        pulse_count:\n            pulseCount,\n\n        top_pulses:\n            pulses.map((p) => ({\n                id:\n                    p.id || \"\",\n\n                name:\n                    p.name || \"\",\n\n                author:\n                    p.author_name || \"\",\n\n                tags:\n                    p.tags || []\n            }))\n    }\n};"
       },
       "id": "f5e50762-6a7b-458d-9c3f-044de1216c95",
       "name": "OTX Transform",
@@ -464,7 +468,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const vt = $('VT Transform').item.json;\nconst otx = $('OTX Transform').item.json;\nconst aip = $('AbuseIPDB').item.json.data;\n\nreturn {\n    ...$json,\n\n    threatIntel: [\n        {\n            source: \"VT\",\n            reputation: vt.reputation,\n            detections: vt.detections,\n            confidence: vt.confidence,\n            category: vt.category\n        },\n\n        {\n            source: \"OTX\",\n            reputation: otx.reputation,\n            detections: otx.detections,\n            confidence: otx.confidence,\n            category: otx.category\n        },\n\n        {\n            source: \"AIP\",\n            reputation:\n                aip.abuseConfidenceScore > 0\n                    ? \"Suspicious\"\n                    : \"Clean\",\n\n            detections:\n                aip.totalReports,\n\n            confidence:\n                100 - aip.abuseConfidenceScore,\n\n            category:\n                aip.isp\n        }\n    ]\n};"
+        "jsCode": "const vt = $('VT Transform').item.json || {};\nconst otx = $('OTX Transform').item.json || {};\nconst aip = $('AbuseIPDB').item.json.data || {};\n\nreturn {\n    ...$json,\n\n    threatIntel: [\n        {\n            source: \"VT\",\n\n            reputation:\n                vt.reputation || \"Unknown\",\n\n            detections:\n                vt.detections || 0,\n\n            confidence:\n                vt.confidence || 0,\n\n            category:\n                vt.category || \"No data\"\n        },\n\n        {\n            source: \"OTX\",\n\n            reputation:\n                otx.reputation || \"Unknown\",\n\n            detections:\n                otx.detections || 0,\n\n            confidence:\n                otx.confidence || 0,\n\n            category:\n                otx.category || \"No data\"\n        },\n\n        {\n            source: \"AIP\",\n\n            reputation:\n                aip.abuseConfidenceScore !== undefined\n                    ? (\n                        aip.abuseConfidenceScore > 0\n                            ? \"Suspicious\"\n                            : \"Clean\"\n                    )\n                    : \"Unknown\",\n\n            detections:\n                aip.totalReports || 0,\n\n            confidence:\n                aip.abuseConfidenceScore !== undefined\n                    ? 100 - aip.abuseConfidenceScore\n                    : 0,\n\n            category:\n                aip.isp || \"No data\"\n        }\n    ]\n};"
       },
       "id": "9e599ad9-7d85-4510-a49a-ac3e1d5b8e5c",
       "name": "Threat Intel Summary",
@@ -480,14 +484,14 @@
         "model": "llama-3.3-70b-versatile",
         "options": {}
       },
+      "id": "7a0caeca-0a00-49b8-bcce-243feaf0cf05",
+      "name": "Groq Chat Model",
       "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
-      "typeVersion": 1,
       "position": [
         2032,
         240
       ],
-      "id": "7a0caeca-0a00-49b8-bcce-243feaf0cf05",
-      "name": "Groq Chat Model",
+      "typeVersion": 1,
       "credentials": {
         "groqApi": {
           "id": "VddyV9wwK3bctIRC",
@@ -721,7 +725,7 @@
     "binaryMode": "separate",
     "availableInMCP": false
   },
-  "versionId": "7df775fb-c4b2-4738-addf-e9d04ac1ec13",
+  "versionId": "748d1166-9f37-4cef-b3f3-a4119f4546bd",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "f723767703eaa5667daacdc05157d6ba05372f961d0814f8f07d8acbb5f9b813"
