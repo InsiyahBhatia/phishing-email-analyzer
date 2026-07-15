@@ -1,0 +1,732 @@
+{
+  "name": "AI Phishing Email Analysis & Incident Response Platform",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "phishing-analysis",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "ad38d2f1-d949-4da4-bc76-60c60475588e",
+      "name": "Email Intake Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        0,
+        208
+      ],
+      "webhookId": "f00bdd51-a050-4ef5-9aa8-6ba1237d371d",
+      "typeVersion": 2.1
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/parse-email",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "email",
+              "inputDataFieldName": "email"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "d48f2ad6-670b-4971-b176-0ba816e2435d",
+      "name": "FastAPI Email Parser",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        224,
+        208
+      ],
+      "typeVersion": 4.4,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'error', error: 'email_parse_failed', message: ($json.error && $json.error.message) ? $json.error.message : 'The FastAPI email parser (host.docker.internal:8000/parse-email) could not be reached or failed to parse the uploaded .eml file.', investigation_id: '' } }}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "id": "92654367-d362-4f63-9d8b-829a64cbd8cf",
+      "name": "Respond Parse Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "position": [
+        448,
+        304
+      ],
+      "typeVersion": 1.5
+    },
+    {
+      "parameters": {
+        "jsCode": "const p = $input.first().json || {};\nconst lower = (s) => String(s == null ? '' : s).trim().toLowerCase();\nconst dedupe = (arr) => {\n  const seen = {};\n  const out = [];\n  (arr || []).forEach((v) => {\n    if (v == null) return;\n    const s = String(v).trim();\n    if (!s) return;\n    const k = s.toLowerCase();\n    if (!seen[k]) { seen[k] = 1; out.push(s); }\n  });\n  return out;\n};\nconst normDomain = (d) => {\n  let s = lower(d);\n  if (!s) return '';\n  const pi = s.indexOf('://');\n  if (pi >= 0) s = s.slice(pi + 3);\n  s = s.split('/')[0].split('?')[0].split('#')[0];\n  if (s.indexOf('@') >= 0) s = s.split('@').pop();\n  s = s.split(':')[0];\n  return s;\n};\nconst urls = dedupe(p.urls || []);\nconst domainsRaw = (p.domains || []).concat(urls.map(normDomain));\nconst domains = dedupe(domainsRaw.map(normDomain).filter((x) => x));\nconst ips = dedupe(p.ip_addresses || []);\nconst emails = dedupe(p.emails || []);\nconst iocs = { urls: urls, domains: domains, ips: ips, emails: emails, attachments: p.attachments || [] };\nconst out = Object.assign({}, p);\nout.urls = urls;\nout.domains = domains;\nout.ip_addresses = ips;\nout.emails = emails;\nout.iocs = iocs;\nout.primary_domain = domains[0] || '';\nout.primary_ip = ips[0] || '';\nout.primary_url = urls[0] || '';\nreturn [{ json: out }];"
+      },
+      "id": "bcf3e52f-e998-429a-87bf-71c918e765d6",
+      "name": "Extract IOCs",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        448,
+        112
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://www.virustotal.com/api/v3/domains/' + ($('Extract IOCs').item.json.primary_domain || 'example.com') }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "virusTotalApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "47664315-b01a-47b0-a361-3bb5afac7cfb",
+      "name": "VirusTotal",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        672,
+        112
+      ],
+      "typeVersion": 4.4,
+      "credentials": {
+        "virusTotalApi": {
+          "id": "ZFxi8ZXbZt4gwIwQ",
+          "name": "VirusTotal account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api.abuseipdb.com/api/v2/check",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "ipAddress",
+              "value": "={{ $('Extract IOCs').item.json.primary_ip || '8.8.8.8' }}"
+            },
+            {
+              "name": "maxAgeInDays",
+              "value": "90"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "86da1a9c-3f50-476e-80aa-bc0e421e7b6f",
+      "name": "AbuseIPDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        1104,
+        96
+      ],
+      "typeVersion": 4.4,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "XDGrmjAIRKyXNgHF",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://otx.alienvault.com/api/v1/indicators/domain/' + ($('Extract IOCs').item.json.primary_domain || 'example.com') + '/general' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "alienVaultApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "20bfb7e7-b575-4245-80ce-e7f67f5ed9a5",
+      "name": "AlienVault OTX",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        1328,
+        96
+      ],
+      "typeVersion": 4.4,
+      "credentials": {
+        "alienVaultApi": {
+          "id": "rdv165ApDq1RCImB",
+          "name": "AlienVault account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://rdap.org/domain/' + ($('Extract IOCs').item.json.primary_domain || 'example.com') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "88581888-e7c6-4451-ae56-9e523f38e9b1",
+      "name": "WHOIS",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        1696,
+        96
+      ],
+      "typeVersion": 4.4
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{\nJSON.stringify({\n    email: $('Condense Enrichment').item.json\n})\n}}",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are a senior SOC analyst specializing in phishing investigations.\n\nYou will receive:\n- Email metadata\n- Authentication results\n- IOC extraction\n- Threat intelligence enrichment\n- WHOIS/RDAP information\n\nAnalyze the evidence and return ONLY valid JSON matching the output schema.\n\nRules:\n- verdict MUST be one of: Safe, Suspicious, Malicious.\n- risk_score MUST be an integer between 0 and 100.\n- mitre_techniques MUST always be an array.\n- recommended_actions MUST always be an array of strings.\n- reasoning MUST be less than 100 words.\n- executive_summary MUST be less than 50 words.\n- If information is unavailable, return an empty string or [].\n- Do not include markdown.\n- Do not include explanations outside the JSON.\n- Never return null values.\nIMPORTANT:\n\nReturn ONLY these fields:\n\n- risk_score\n- verdict\n- confidence\n- reasoning\n- executive_summary\n- mitre_techniques\n- recommended_actions\n\nDO NOT return:\n- urls\n- domains\n- ips\n- attachments\n- whois\n- virustotal\n- abuseipdb\n- otx\n- any other fields\n\nmitre_techniques MUST be:\n\n[\n    {\n        \"id\":\"T1566\",\n        \"name\":\"Phishing\"\n    }\n]\n\nrecommended_actions MUST be:\n\n[\n    \"Block sender\",\n    \"Delete email\"\n]\n\nReturn ONLY valid JSON matching the schema."
+        }
+      },
+      "id": "772ef4a2-031a-483c-8498-7af538f34297",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "position": [
+        2096,
+        64
+      ],
+      "typeVersion": 3.1
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"verdict\": \"Malicious\",\n  \"risk_score\": 85,\n  \"confidence\": \"High\",\n  \"reasoning\": \"SPF/DKIM/DMARC failed, sender domain mismatch, and a shortened link points to a known credential-harvesting page.\",\n  \"executive_summary\": \"This email impersonates a trusted brand to steal Office 365 credentials and should be treated as a confirmed phishing attempt.\",\n  \"mitre_techniques\": [\n    { \"id\": \"T1566.002\", \"name\": \"Phishing: Spearphishing Link\" },\n    { \"id\": \"T1204.001\", \"name\": \"User Execution: Malicious Link\" }\n  ],\n  \"recommended_actions\": [\n    \"Quarantine the message across all mailboxes\",\n    \"Block the sender domain and malicious URLs at the gateway\",\n    \"Reset credentials for any recipient who clicked\"\n  ]\n}"
+      },
+      "id": "5581d312-8dac-4bef-8797-d6ba9dfae77b",
+      "name": "Analysis Schema",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "position": [
+        2256,
+        288
+      ],
+      "typeVersion": 1.3
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const ai = ($json && $json.output) ? $json.output : {};\nconst src = $('Extract IOCs').item.json || {};\n\nconst pad = (n) => (n < 10 ? '0' + n : '' + n);\nconst now = new Date();\n\nconst stamp =\n    '' +\n    now.getFullYear() +\n    pad(now.getMonth() + 1) +\n    pad(now.getDate());\n\nconst investigationId =\n    'INV-' +\n    stamp +\n    '-' +\n    Math.floor(Math.random() * 900000 + 100000);\n\n// Risk Score\nlet score = Number(ai.risk_score);\nif (isNaN(score)) score = 0;\nif (score < 0) score = 0;\nif (score > 100) score = 100;\n\n// Verdict\nlet verdict =\n    ai.verdict ||\n    (score >= 70\n        ? 'Malicious'\n        : score >= 40\n            ? 'Suspicious'\n            : 'Safe');\n\nverdict =\n    verdict.charAt(0).toUpperCase() +\n    verdict.slice(1).toLowerCase();\n\n// Confidence Label\nconst confidence =\n    score >= 80\n        ? 'High'\n        : score >= 50\n            ? 'Medium'\n            : 'Low';\n\n// Confidence Score\nconst confidenceScore =\n    score >= 80\n        ? 90\n        : score >= 50\n            ? 60\n            : 30;\n\n// Severity\nconst severity =\n    score >= 90\n        ? 'Critical'\n        : score >= 70\n            ? 'High'\n            : score >= 40\n                ? 'Medium'\n                : 'Low';\n\n// MITRE\nconst mitre = Array.isArray(ai.mitre_techniques)\n    ? ai.mitre_techniques\n    : (ai.mitre_techniques\n        ? [ai.mitre_techniques]\n        : []);\n\nconst mitreStr = mitre\n    .map((m) =>\n        (m && m.id)\n            ? (m.id + (m.name ? (' ' + m.name) : ''))\n            : String(m)\n    )\n    .join(', ');\n\n// Recommendations\nconst recommendations = Array.isArray(ai.recommended_actions)\n    ? ai.recommended_actions.map((r) => ({\n        action: r,\n        priority: severity,\n        category: 'General'\n    }))\n    : [];\n\n// IOCs\nconst iocs = {\n    urls: src.urls || [],\n    domains: src.domains || [],\n    ips: src.ip_addresses || [],\n    emails: src.emails || [],\n    attachments: src.attachments || []\n};\n\n// Summary\nconst summary =\n    ai.executive_summary ||\n    ai.reasoning ||\n    'No executive summary generated.';\n\n// Sender Domain\nconst senderDomain =\n    (src.from || '')\n        .match(/@([^>]+)/)?.[1] || '';\n\n// Report\nconst reportPath =\n    '/reports/' +\n    investigationId +\n    '.md';\n\n// Threat Intelligence Summary\nconst threatIntel = [];\n\ntry {\n    threatIntel.push({\n        source: 'VirusTotal',\n        available: !!$('VirusTotal').item.json\n    });\n} catch (e) {}\n\ntry {\n    threatIntel.push({\n        source: 'AlienVault OTX',\n        available: !!$('AlienVault OTX').item.json\n    });\n} catch (e) {}\n\ntry {\n    threatIntel.push({\n        source: 'AbuseIPDB',\n        available: !!$('AbuseIPDB').item.json\n    });\n} catch (e) {}\n\n// Timeline\nconst timeline = [\n    {\n        timestamp: now.toISOString(),\n        event: 'Email Received'\n    },\n    {\n        timestamp: now.toISOString(),\n        event: 'IOC Extraction Completed'\n    },\n    {\n        timestamp: now.toISOString(),\n        event: 'Threat Intelligence Completed'\n    },\n    {\n        timestamp: now.toISOString(),\n        event: 'AI Analysis Completed'\n    },\n    {\n        timestamp: now.toISOString(),\n        event: 'Investigation Stored'\n    }\n];\n\n// Authentication\nconst auth = {\n    spf: src.auth?.spf || {\n        result: 'UNKNOWN',\n        raw: ''\n    },\n    dkim: src.auth?.dkim || {\n        result: 'UNKNOWN',\n        raw: ''\n    },\n    dmarc: src.auth?.dmarc || {\n        result: 'UNKNOWN',\n        raw: ''\n    }\n};\n\nreturn {\n    json: {\n        investigation_id: investigationId,\n\n        sender_email: src.from || '',\n        sender_domain: senderDomain,\n        recipient_email: src.to || '',\n        subject: src.subject || '',\n\n        reply_to: src.reply_to || '',\n        return_path: src.return_path || '',\n        message_id: src.message_id || '',\n\n        verdict,\n        severity,\n        risk_score: score,\n\n        confidence,\n        confidence_score: confidenceScore,\n\n        reasoning: ai.reasoning || '',\n        executive_summary: summary,\n        ai_summary: summary,\n\n        auth,\n\n        mitre_techniques: mitre,\n        mitre_str: mitreStr,\n        mitre_json: JSON.stringify(mitre),\n\n        recommendations,\n\n        iocs,\n        iocs_json: JSON.stringify(iocs),\n\n        threat_intel: threatIntel,\n\n        raw_headers: src.raw_headers || '',\n\n        timeline,\n\n        report_path: reportPath,\n        report_url: '',\n\n        created_at: now.toISOString()\n    }\n};"
+      },
+      "id": "22be36f9-7c28-4207-81a5-7c9b8c0e5bad",
+      "name": "Risk Score",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        2384,
+        48
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO investigations (\n    investigation_id, sender_email, sender_domain, recipient_email,\n    subject, verdict, severity, risk_score, mitre_techniques, iocs,\n    ai_summary, report_path, threat_intel, timeline, created_at,\n    recommendations, raw_headers\n)\nVALUES (\n    $1, $2, $3, $4, $5, $6, $7, $8,\n    $9::jsonb, $10::jsonb, $11, $12,\n    $13::jsonb, $14::jsonb, $15,\n    $16::jsonb, $17\n);",
+        "options": {
+          "queryReplacement": "={{\n[\n    $json.investigation_id,\n    $json.sender_email,\n    $json.sender_domain,\n    $json.recipient_email,\n    $json.subject,\n    $json.verdict,\n    $json.severity,\n    $json.risk_score,\n    JSON.stringify($json.mitre_techniques),\n    JSON.stringify($json.iocs),\n    $json.ai_summary,\n    $json.report_path,\n    JSON.stringify($json.threatIntel),\n    JSON.stringify($json.timeline),\n    $json.created_at,\n    JSON.stringify($json.recommendations),\n    $json.raw_headers\n]\n}}"
+        }
+      },
+      "id": "1a80399c-ea45-45a6-8bd0-d11a5aee24af",
+      "name": "Save to Postgres",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        2720,
+        0
+      ],
+      "typeVersion": 2.6,
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "new_pg_cred_540bfe6a9150ac06e72fc122",
+          "name": "Postgres account (SSL off)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "risk-threshold",
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              },
+              "leftValue": "={{ $('Risk Score').item.json.risk_score }}",
+              "rightValue": 70
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bdff3734-01c9-4b0a-b932-45e73ad20f63",
+      "name": "Risk >= 70?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        2720,
+        192
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#phishing-alerts"
+        },
+        "text": "={{ ':rotating_light: *Phishing Alert*' + String.fromCharCode(10) + '*Subject:* ' + $('Risk Score').item.json.subject + String.fromCharCode(10) + '*Sender:* ' + $('Risk Score').item.json.sender_email + String.fromCharCode(10) + '*Risk Score:* ' + $('Risk Score').item.json.risk_score + '/100' + String.fromCharCode(10) + '*Verdict:* ' + $('Risk Score').item.json.verdict + String.fromCharCode(10) + '*MITRE:* ' + $('Risk Score').item.json.mitre_str + String.fromCharCode(10) + '*Investigation ID:* ' + $('Risk Score').item.json.investigation_id }}",
+        "otherOptions": {}
+      },
+      "id": "3e74ba9a-1136-4aef-a2ec-0a60c6b482b4",
+      "name": "Slack Alert",
+      "type": "n8n-nodes-base.slack",
+      "position": [
+        2944,
+        192
+      ],
+      "webhookId": "d6bfc792-ad6a-4bcb-a0aa-6fb1d05dfbae",
+      "typeVersion": 2.5,
+      "credentials": {
+        "slackApi": {
+          "id": "2FMcMwAKFsvJgtpa",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "AI Phishing Email Analysis & Incident Response Platform\n\nSOC automation workflow for phishing email triage and investigation. Accepts `.eml` files via webhook, parses RFC822 content using FastAPI, enriches IOCs with VirusTotal, AbuseIPDB, AlienVault OTX, and WHOIS/RDAP, and performs AI-powered analysis using Gemini.\n\nFlow:\nWebhook ΓåÆ FastAPI Parser ΓåÆ IOC Extraction ΓåÆ Threat Intelligence ΓåÆ Gemini AI ΓåÆ Risk Scoring ΓåÆ PostgreSQL ΓåÆ Response\n\nFeatures:\nΓÇó IOC extraction and threat intelligence enrichment\nΓÇó AI-generated summaries and recommendations\nΓÇó Risk scoring with severity classification\nΓÇó MITRE ATT&CK mapping (T1566, T1598)\nΓÇó Investigation timelines and Slack alerts\nΓÇó PostgreSQL-backed investigation records\nΓÇó JSON API for React dashboard integration\n\nBuilt for n8n v2.29.x (Self-Hosted) with fail-open enrichment nodes, retry logic, and graceful error handling.",
+        "height": 496,
+        "width": 1152
+      },
+      "id": "634c5cdf-cc58-4c26-8eb5-435d273b16c1",
+      "name": "Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1776,
+        480
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "content": "## Setup\n\n**Required Credentials:**\n- VirusTotal API (`x-apikey`)\n- AbuseIPDB API (`Key`)\n- AlienVault OTX API (`X-OTX-API-KEY`)\n- Gemini API Key\n- PostgreSQL\n- Slack (optional for alerts)\n\n**Workflow:**\nWebhook (.eml) ΓåÆ FastAPI Parser ΓåÆ Extract IOCs ΓåÆ VirusTotal ΓåÆ AbuseIPDB ΓåÆ AlienVault OTX ΓåÆ WHOIS/RDAP ΓåÆ Gemini AI ΓåÆ Risk Score ΓåÆ PostgreSQL ΓåÆ Respond\n\n**PostgreSQL:**\nStores investigation records including risk score, MITRE ATT&CK mappings, IOCs, threat intelligence, recommendations, timeline events, and report metadata.\n\n**Notes:**\n- Webhook accepts `.eml` files using binary field `email`.\n- FastAPI parser is the single source of truth for RFC822/MIME parsing.\n- Threat intelligence and AI nodes are configured to fail open with retries.\n- High-risk investigations (score ΓëÑ 70) can trigger Slack notifications.\n- Built for n8n v2.29.x (Self-Hosted).",
+        "height": 716,
+        "width": 584
+      },
+      "id": "60c5b519-7e09-475d-acdb-34d37e791f20",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        736,
+        352
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "jsCode": "const iocs = $('Extract IOCs').item.json || {};\nconst vtRaw = $('VirusTotal').item.json || {};\nconst abuseRaw = $('AbuseIPDB').item.json || {};\nconst otxRaw = $('AlienVault OTX').item.json || {};\nconst whoisRaw = $('WHOIS').item.json || {};\nconst vt = {};\nif (vtRaw.data) {\n  const attrs = vtRaw.data.attributes || {};\n  const stats = attrs.last_analysis_stats || {};\n  vt.malicious = stats.malicious || 0;\n  vt.suspicious = stats.suspicious || 0;\n  vt.harmless = stats.harmless || 0;\n  vt.undetected = stats.undetected || 0;\n  vt.reputation = attrs.reputation;\n  vt.categories = Object.values(attrs.categories || {}).slice(0, 5);\n  vt.tags = (attrs.tags || []).slice(0, 10);\n} else { vt.error = vtRaw.error || 'No data'; }\nconst abuse = {};\nif (abuseRaw.data) {\n  const d = abuseRaw.data;\n  abuse.abuse_confidence_score = d.abuseConfidenceScore;\n  abuse.total_reports = d.totalReports;\n  abuse.country = d.countryCode;\n  abuse.isp = d.isp;\n  abuse.usage_type = d.usageType;\n} else { abuse.error = abuseRaw.error || 'No data'; }\nconst otx = {};\nif (otxRaw.general) {\n  const g = otxRaw.general;\n  otx.reputation = g.reputation;\n  otx.pulse_count = g.pulse_info ? g.pulse_info.count : 0;\n  otx.top_pulses = (g.pulse_info ? g.pulse_info.pulses : []).slice(0, 3).map(p => ({name: p.name, tags: (p.tags || []).slice(0, 5)}));\n} else { otx.error = otxRaw.error || 'No data'; }\nconst whois = {};\nif (whoisRaw) {\n  whois.events = (whoisRaw.events || []).slice(0, 3);\n  whois.nameservers = (whoisRaw.nameservers || []).slice(0, 3).map(ns => ns.ldhName || ns);\n  whois.status = (whoisRaw.status || []).slice(0, 3);\n}\nreturn [{ json: {\n  from: iocs.from, to: iocs.to, subject: iocs.subject,\n  reply_to: iocs.reply_to, return_path: iocs.return_path, message_id: iocs.message_id,\n  spf: iocs.spf, dkim: iocs.dkim, dmarc: iocs.dmarc,\n  authentication_results: iocs.authentication_results, headers: iocs.headers,\n  body: (iocs.plain_body || '').slice(0, 4000),\n  urls: iocs.urls, domains: iocs.domains, ips: iocs.ip_addresses,\n  attachments: iocs.attachments,\n  virustotal: vt, abuseipdb: abuse, otx: otx, whois: whois\n}}];"
+      },
+      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "name": "Condense Enrichment",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        1920,
+        80
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "e948b5eb-3e83-4bcb-a05e-d2000c6fc427",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "position": [
+        3152,
+        32
+      ],
+      "typeVersion": 1.5
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const riskScore = $('Risk Score').item.json || {};\nconst tiSummary = $('Threat Intel Summary').item.json || {};\n\nreturn {\n    json: {\n        ...riskScore,\n\n        // Threat Intelligence\n        threat_intel:\n            tiSummary.threatIntel ||\n            riskScore.threat_intel ||\n            [],\n\n        threatIntel:\n            tiSummary.threatIntel ||\n            riskScore.threat_intel ||\n            [],\n\n        // Email Metadata\n        reply_to:\n            riskScore.reply_to || '',\n\n        return_path:\n            riskScore.return_path || '',\n\n        message_id:\n            riskScore.message_id || '',\n\n        // Authentication\n        auth:\n            riskScore.auth || {\n                spf: {\n                    result: 'UNKNOWN',\n                    raw: ''\n                },\n                dkim: {\n                    result: 'UNKNOWN',\n                    raw: ''\n                },\n                dmarc: {\n                    result: 'UNKNOWN',\n                    raw: ''\n                }\n            },\n\n        // Confidence\n        confidence:\n            riskScore.confidence || 'Low',\n\n        confidence_score:\n            riskScore.confidence_score || 0,\n\n        // Preserve Existing Fields\n        raw_headers:\n            riskScore.raw_headers || '',\n\n        recommendations:\n            riskScore.recommendations || [],\n\n        // Timeline\n        timeline: [\n            {\n                timestamp: riskScore.created_at,\n                event: 'Email Received'\n            },\n            {\n                timestamp: riskScore.created_at,\n                event: 'IOC Extraction Completed'\n            },\n            {\n                timestamp: riskScore.created_at,\n                event: 'Threat Intelligence Completed'\n            },\n            {\n                timestamp: riskScore.created_at,\n                event: 'AI Analysis Completed'\n            },\n            {\n                timestamp: riskScore.created_at,\n                event: 'Investigation Stored'\n            }\n        ]\n    }\n};"
+      },
+      "id": "16ccca24-a8d0-4020-aa97-9974b0072c3a",
+      "name": "Prepare response",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        2928,
+        32
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "const vt = $json.data?.attributes || {};\n\nconst stats = vt.last_analysis_stats || {};\n\nconst malicious = stats.malicious || 0;\nconst suspicious = stats.suspicious || 0;\nconst harmless = stats.harmless || 0;\nconst undetected = stats.undetected || 0;\n\nconst total =\n    malicious +\n    suspicious +\n    harmless +\n    undetected;\n\nreturn {\n    source: \"VirusTotal\",\n\n    reputation:\n        vt.reputation > 0\n            ? \"Trusted\"\n            : \"Unknown\",\n\n    detections:\n        malicious + suspicious,\n\n    confidence:\n        total > 0\n            ? Math.round(\n                  (harmless / total) * 100\n              )\n            : 0,\n\n    category:\n        malicious > 0\n            ? \"Malware\"\n            : \"Benign\"\n};"
+      },
+      "id": "ed4ce2f9-5ae5-41a0-82f7-8a23ada1178f",
+      "name": "VT Transform",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        880,
+        96
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "const otx = $json;\n\nreturn {\n    source: \"AlienVault OTX\",\n\n    reputation:\n        otx.pulse_info?.count > 0\n            ? \"Suspicious\"\n            : \"Unknown\",\n\n    detections:\n        otx.pulse_info?.count || 0,\n\n    confidence:\n        otx.pulse_info?.count > 0\n            ? 85\n            : 0,\n\n    category:\n        otx.pulse_info?.count > 0\n            ? \"Threat Pulse\"\n            : \"Unknown\",\n\n    mitre:\n        (\n            otx.pulse_info?.pulses || []\n        ).flatMap(\n            p => p.mitre || []\n        ),\n\n    pulse_names:\n        (\n            otx.pulse_info?.pulses || []\n        )\n        .slice(0,3)\n        .map(\n            p => p.name\n        )\n};"
+      },
+      "id": "f5e50762-6a7b-458d-9c3f-044de1216c95",
+      "name": "OTX Transform",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        1520,
+        96
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const vt = $('VT Transform').item.json;\nconst otx = $('OTX Transform').item.json;\nconst aip = $('AbuseIPDB').item.json.data;\n\nreturn {\n    ...$json,\n\n    threatIntel: [\n        {\n            source: \"VT\",\n            reputation: vt.reputation,\n            detections: vt.detections,\n            confidence: vt.confidence,\n            category: vt.category\n        },\n\n        {\n            source: \"OTX\",\n            reputation: otx.reputation,\n            detections: otx.detections,\n            confidence: otx.confidence,\n            category: otx.category\n        },\n\n        {\n            source: \"AIP\",\n            reputation:\n                aip.abuseConfidenceScore > 0\n                    ? \"Suspicious\"\n                    : \"Clean\",\n\n            detections:\n                aip.totalReports,\n\n            confidence:\n                100 - aip.abuseConfidenceScore,\n\n            category:\n                aip.isp\n        }\n    ]\n};"
+      },
+      "id": "9e599ad9-7d85-4510-a49a-ac3e1d5b8e5c",
+      "name": "Threat Intel Summary",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        2528,
+        64
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "model": "llama-3.3-70b-versatile",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        2032,
+        240
+      ],
+      "id": "7a0caeca-0a00-49b8-bcce-243feaf0cf05",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "VddyV9wwK3bctIRC",
+          "name": "Groq account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Email Intake Webhook": {
+      "main": [
+        [
+          {
+            "node": "FastAPI Email Parser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FastAPI Email Parser": {
+      "main": [
+        [
+          {
+            "node": "Extract IOCs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Parse Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract IOCs": {
+      "main": [
+        [
+          {
+            "node": "VirusTotal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VirusTotal": {
+      "main": [
+        [
+          {
+            "node": "VT Transform",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AbuseIPDB": {
+      "main": [
+        [
+          {
+            "node": "AlienVault OTX",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AlienVault OTX": {
+      "main": [
+        [
+          {
+            "node": "OTX Transform",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WHOIS": {
+      "main": [
+        [
+          {
+            "node": "Condense Enrichment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Risk Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analysis Schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Risk Score": {
+      "main": [
+        [
+          {
+            "node": "Threat Intel Summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Save to Postgres": {
+      "main": [
+        [
+          {
+            "node": "Prepare response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Risk >= 70?": {
+      "main": [
+        [
+          {
+            "node": "Slack Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Condense Enrichment": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond to Webhook": {
+      "main": [
+        []
+      ]
+    },
+    "Prepare response": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VT Transform": {
+      "main": [
+        [
+          {
+            "node": "AbuseIPDB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OTX Transform": {
+      "main": [
+        [
+          {
+            "node": "WHOIS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Threat Intel Summary": {
+      "main": [
+        [
+          {
+            "node": "Save to Postgres",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Risk >= 70?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "7df775fb-c4b2-4738-addf-e9d04ac1ec13",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "f723767703eaa5667daacdc05157d6ba05372f961d0814f8f07d8acbb5f9b813"
+  },
+  "nodeGroups": [],
+  "id": "RhSIeaHLbmh9LKlu",
+  "tags": []
+}
