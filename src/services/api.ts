@@ -141,9 +141,13 @@ export async function analyzeEmail(
     threatIntel = rawTi.map((t: any) => ({
       source: t.source || 'Unknown',
       detections: t.detections ?? t.detectionCount ?? t.detection_count ?? 0,
+      totalEngines: t.totalEngines ?? t.total_engines ?? undefined,
       reputation: t.reputation ?? 'Unknown',
       confidence: t.confidence ?? 0,
       category: t.category ?? t.threatCategory ?? t.threat_category ?? '—',
+      checked: t.checked || undefined,
+      pulseCount: t.pulseCount ?? t.pulse_count ?? undefined,
+      abuseConfidenceScore: t.abuseConfidenceScore ?? t.abuse_confidence_score ?? undefined,
       error: t.error || undefined,
     }));
   }

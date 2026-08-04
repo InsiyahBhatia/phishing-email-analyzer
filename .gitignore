@@ -48,3 +48,7 @@ docker-compose.override.yml
 # Misc
 *.local
 .cache/
+
+# PhishScope evaluation artifacts (regenerable via backend/evaluation)
+backend/evaluation/data/
+backend/evaluation/results/

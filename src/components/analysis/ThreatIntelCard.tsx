@@ -3,8 +3,11 @@ import type { ThreatIntelSource } from '@/types';
 
 const LOGOS: Record<string, string> = {
   VirusTotal: 'VT',
+  VT: 'VT',
   AbuseIPDB: 'AIP',
+  AIP: 'AIP',
   'AlienVault OTX': 'OTX',
+  OTX: 'OTX',
 };
 
 function Metric({ label, value }: { label: string; value: string }) {
@@ -14,6 +17,13 @@ function Metric({ label, value }: { label: string; value: string }) {
       <p className="text-sm font-semibold text-white font-mono mt-0.5">{value || '—'}</p>
     </div>
   );
+}
+
+function detections(s: ThreatIntelSource): string {
+  if (s.error) return '—';
+  if (s.totalEngines) return `${s.detectionCount ?? 0}/${s.totalEngines}`;
+  if (s.source === 'OTX' && s.pulseCount != null) return `${s.pulseCount} pulses`;
+  return `${s.detectionCount ?? 0}`;
 }
 
 export function ThreatIntelGrid({ sources }: { sources: ThreatIntelSource[] }) {
@@ -30,14 +40,17 @@ export function ThreatIntelGrid({ sources }: { sources: ThreatIntelSource[] }) {
               <p className="text-sm font-semibold text-white">{s.source}</p>
             </div>
             {s.error ? (
-              <p className="text-xs text-zinc-500 font-mono">{s.error}</p>
+              <p className="text-xs text-red-400/80 font-mono">{s.error}</p>
             ) : (
               <div className="grid grid-cols-2 gap-y-3">
-                <Metric label="Detections" value={s.totalEngines ? `${s.detectionCount}/${s.totalEngines}` : `${s.detectionCount ?? 0}`} />
+                <Metric label="Detections" value={detections(s)} />
                 <Metric label="Reputation" value={typeof s.reputation === 'string' ? s.reputation : `${s.reputation}`} />
                 <Metric label="Confidence" value={s.confidence ? `${s.confidence}%` : '—'} />
                 <Metric label="Category" value={s.threatCategory || '—'} />
               </div>
+            )}
+            {s.checked && (
+              <p className="mt-3 text-[10px] font-mono text-zinc-600 truncate" title={s.checked}>{s.checked}</p>
             )}
           </div>
         ))}

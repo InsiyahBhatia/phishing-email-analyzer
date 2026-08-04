@@ -57,9 +57,9 @@ Shape produced by the **Prepare response** node:
     "attachments": []
   },
   "threat_intel": [
-    { "source": "VT",  "reputation": "Trusted",    "detections": 0,   "confidence": 68,  "category": "Benign" },
-    { "source": "OTX", "reputation": "Suspicious",  "detections": 50,  "confidence": 85,  "category": "Threat Pulse" },
-    { "source": "AIP", "reputation": "Clean",       "detections": 121, "confidence": 100, "category": "..." }
+    { "source": "VT", "reputation": "Clean", "detections": 0, "totalEngines": 91, "confidence": 100, "category": "Benign", "checked": "evil-example.net", "error": "" },
+    { "source": "OTX", "reputation": "Neutral", "detections": 0, "confidence": 0, "category": "Domain", "pulseCount": 0, "checked": "evil-example.net", "error": "" },
+    { "source": "AIP", "reputation": "Suspicious", "detections": 60, "confidence": 53, "category": "GitHub, Inc.", "abuseConfidenceScore": 47, "checked": "185.199.108.153", "error": "" }
   ],
   "raw_headers": "Received: from ...",
   "timeline": [
@@ -95,5 +95,6 @@ Returned by **Respond Parse Error** when the FastAPI parser can't be reached or 
 ## Notes for frontend integration
 
 - `mitre_techniques` and `recommendations` are arrays of objects, not raw strings — the dashboard should render `id`/`name` pairs and `action`/`priority`/`category` triples respectively.
-- `threat_intel` always has up to 3 entries in a fixed order (`VT`, `OTX`, `AIP`); a missing/failed source still appears with `"error"` or `0` values rather than being omitted.
+- `threat_intel` always has up to 3 entries in a fixed order (`VT`, `OTX`, `AIP`); a missing/failed source still appears with an `error` message and `0` values rather than being omitted.
+- Each entry carries the enrichment context that was actually checked (`checked` = the domain/IP queried), plus per-source detail: `totalEngines` (VT engines scanned), `pulseCount` (OTX threat pulses), `abuseConfidenceScore` (AbuseIPDB). `reputation` is `Malicious`/`Suspicious` when detections exist, `Trusted`/`Clean` when the source scanned the IOC and found nothing, `Neutral` when OTX has no pulses, and `Unknown` only when the source returned no usable data.
 - There is currently no `GET /investigations` or `GET /investigations/:id` endpoint defined in this workflow — the dashboard's list/detail views read directly from PostgreSQL (via a separate backend/API layer, not shown in this export).

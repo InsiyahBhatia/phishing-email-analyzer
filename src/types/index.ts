@@ -25,13 +25,16 @@ export interface EmailHeaderInfo {
 }
 
 export interface ThreatIntelSource {
-  source: 'VirusTotal' | 'AbuseIPDB' | 'AlienVault OTX';
+  source: 'VirusTotal' | 'AbuseIPDB' | 'AlienVault OTX' | string;
   detectionCount: number;
   totalEngines?: number;
   reputation: number | string; // -100 to 100, or label like "Malicious"/"Clean"
   confidence: number; // 0-100
   threatCategory: string;
   lastAnalyzed?: string;
+  checked?: string; // the IOC that was looked up (domain / IP / URL host)
+  pulseCount?: number; // OTX pulse count
+  abuseConfidenceScore?: number; // AbuseIPDB 0-100
   error?: string;
 }
 

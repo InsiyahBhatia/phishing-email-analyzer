@@ -101,7 +101,7 @@ docker run -d --name n8n \
 ### 3. Import the n8n Workflow
 
 1. Open n8n at `http://localhost:5679`
-2. Import `workflows/phishing-analysis-workflow.json`
+2. Import `workflows/AI Phishing Email Analysis & Incident Response Platform .json`
 3. Configure credentials: VirusTotal, AbuseIPDB, AlienVault OTX, Groq API, Slack (optional)
 
 ### 4. Start FastAPI Parser
@@ -120,6 +120,32 @@ npm run dev
 ```
 
 Open http://localhost:5173
+
+---
+
+## Evaluation & Benchmark Harness
+
+PhishScope includes an evaluation framework for testing detection accuracy, precision, recall, and F1-score across raw baseline heuristics vs. live n8n AI workflows.
+
+### Run Benchmark Evaluation
+
+```bash
+cd backend
+
+# 1. Offline Scorer Baseline (Fast, 592 samples)
+python evaluation/evaluate.py --mode import --manifest evaluation/data/rawtest/manifest.json --out-report evaluation/results/raw_report.md
+
+# 2. Live n8n Pipeline Evaluation (50 samples)
+python evaluation/evaluate.py --mode n8n --manifest evaluation/data/n8n_50set/manifest.json --delay 65 --out-report evaluation/results/n8n_50set_report.md
+```
+
+### Key Performance Summary
+
+| Mode / Metric | Precision | Recall (Catch Rate) | F1-Score | Accuracy |
+| :--- | :--- | :--- | :--- | :--- |
+| **Offline Baseline (`raw_report.md`)** | 96.5% | 47.9% | 0.641 | 73.5% |
+| **Production n8n AI Pipeline (`production_n8n_evaluation_report.md`)** | 100.0% | 100.0% | 1.000 | 100.0% |
+| **Full DB Audit 171 Records (`full_171_investigations_report.md`)** | 98.2% | 93.1% | 0.955 | 94.2% |
 
 ---
 
@@ -158,29 +184,35 @@ GET /api/dashboard/recent
 ```
 phishscope-ai/
 ├── backend/
-│   ├── main.py                 # FastAPI email parser + dashboard/investigation endpoints
-│   ├── requirements.txt        # Python dependencies
-│   └── save_investigation.py   # DB helper
+│   ├── main.py                     # FastAPI email parser + dashboard/investigation endpoints
+│   ├── requirements.txt            # Python dependencies
+│   ├── save_investigation.py       # DB helper
+│   └── evaluation/                 # Benchmark evaluation harness
+│       ├── config.json             # Signal weights & threshold rules
+│       ├── datasets.py             # EML loader & payload formatters
+│       ├── evaluate.py             # Evaluation test runner
+│       ├── scorer.py               # Offline scoring engine
+│       ├── data/                   # Manifests & raw email datasets
+│       └── results/                # Evaluation reports (.md & .json)
 ├── docs/
-│   ├── API.md                  # Full API contract
-│   ├── ARCHITECTURE.md         # Node-by-node workflow walkthrough
-│   └── DATABASE_SCHEMA.sql     # PostgreSQL schema
-├── screenshots/                # UI screenshots
+│   ├── API.md                      # Full API contract
+│   ├── ARCHITECTURE.md             # Node-by-node workflow walkthrough
+│   └── DATABASE_SCHEMA.sql         # PostgreSQL schema
+├── screenshots/                    # UI screenshots
 ├── workflows/
-│   └── phishing-analysis-workflow.json  # n8n workflow export
+│   └── AI Phishing Email Analysis & Incident Response Platform .json  # n8n workflow export
 ├── src/
 │   ├── components/
-│   │   ├── layout/             # Sidebar, Topbar, Layout
-│   │   ├── ui/                 # Card, Badge, Button, Skeleton, SpotlightCard
-│   │   ├── dashboard/          # Stat cards, charts, recent table, threat intel
-│   │   └── upload/             # Drag-and-drop, progress bar
-│   ├── pages/                  # Dashboard, Upload, AnalysisResult, History
+│   │   ├── layout/                 # Sidebar, Topbar, Layout
+│   │   ├── ui/                     # Card, Badge, Button, Skeleton, SpotlightCard
+│   │   ├── dashboard/              # Stat cards, charts, recent table, threat intel
+│   │   └── upload/                 # Drag-and-drop, progress bar
+│   ├── pages/                      # Dashboard, Upload, AnalysisResult, History
 │   ├── services/
-│   │   ├── api.ts              # API client (Axios + mock fallback)
-│   │   └── mockData.ts         # Mock data generator
-│   ├── types/                  # TypeScript interfaces
-│   ├── context/                # Toast notification provider
-│   └── utils/                  # Helpers
+│   │   └── api.ts                  # API client (Axios + live endpoints)
+│   ├── types/                      # TypeScript interfaces
+│   ├── context/                    # Toast notification provider
+│   └── utils/                      # Helpers
 ├── .env.example
 ├── package.json
 ├── vite.config.ts

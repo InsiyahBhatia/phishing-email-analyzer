@@ -1,0 +1,96 @@
+{
+  "name": "PhishScope threshold rule v1",
+  "description": "Additive weighted signal model over the /parse-email evidence JSON. total risk = min(100, sum of weights of all signals that fired). An email is flagged as phishing when risk >= threshold. Every signal, weight and list below is part of the documented evaluation methodology (see README.md).",
+  "threshold": 50,
+  "weights": {
+    "auth_fail_explicit": 25,
+    "auth_softfail": 12,
+    "auth_absent": 4,
+    "url_raw_ip": 40,
+    "url_shortener": 20,
+    "url_suspicious_tld": 20,
+    "url_nonhttps": 8,
+    "attachment_executable": 45,
+    "attachment_double_ext": 30,
+    "attachment_archive": 10,
+    "urgency_language": 15,
+    "credential_request": 25,
+    "html_credential_form": 30,
+    "brand_impersonation": 20,
+    "reply_to_domain_mismatch": 20,
+    "return_path_domain_mismatch": 10
+  },
+  "shorteners": [
+    "bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "cutt.ly", "rb.gy",
+    "ow.ly", "buff.ly", "lnkd.in", "tiny.cc", "bit.do", "soo.gd", "s.id",
+    "shorturl.at", "rebrand.ly", "snip.ly", "adf.ly"
+  ],
+  "suspicious_tlds": [
+    "tk", "ml", "ga", "cf", "gq", "xyz", "top", "loan", "click", "zip",
+    "review", "country", "kim", "work", "party", "live", "club", "online",
+    "site", "icu", "cam", "rest", "buzz"
+  ],
+  "dangerous_extensions": [
+    "exe", "scr", "bat", "cmd", "vbs", "vbe", "js", "jse", "msi", "msp",
+    "jar", "hta", "ps1", "lnk", "iso", "dll", "com", "pif", "reg", "docm",
+    "xlsm", "pptm", "wsf", "cpl", "app", "sh"
+  ],
+  "archive_extensions": ["zip", "rar", "7z"],
+  "urgency_phrases": [
+    "urgent", "immediately", "as soon as possible", "within 24 hours",
+    "account suspended", "suspended", "unusual activity", "unauthorized",
+    "password expired", "update your account", "verify your account",
+    "confirm your account", "click here", "limited access",
+    "your account will be closed", "failed delivery", "overdue invoice",
+    "final notice", "action required", "respond today", "expiring soon",
+    "claim your prize", "you have won", "lottery", "inheritance",
+    "wire transfer", "bank transfer", "gift card", "activation required"
+  ],
+  "credential_phrases": [
+    "credit card", "card number", "cvv", "atm pin", "social security",
+    "ssn", "password", "credentials", "login details", "account details",
+    "verify your identity", "tax refund", "one time passcode"
+  ],
+  "brands": {
+    "paypal": ["paypal.com"],
+    "apple": ["apple.com", "icloud.com"],
+    "microsoft": ["microsoft.com"],
+    "google": ["google.com"],
+    "amazon": ["amazon.com"],
+    "netflix": ["netflix.com"],
+    "chase": ["chase.com"],
+    "wells fargo": ["wellsfargo.com"],
+    "bank of america": ["bankofamerica.com"],
+    "citibank": ["citibank.com", "citi.com"],
+    "hsbc": ["hsbc.com"],
+    "barclays": ["barclays.com"],
+    "natwest": ["natwest.com"],
+    "docusign": ["docusign.net", "docusign.com"],
+    "dropbox": ["dropbox.com"],
+    "linkedin": ["linkedin.com"],
+    "instagram": ["instagram.com"],
+    "facebook": ["facebook.com"],
+    "payoneer": ["payoneer.com"],
+    "wise": ["wise.com"],
+    "coinbase": ["coinbase.com"],
+    "steam": ["steampowered.com"],
+    "ebay": ["ebay.com"],
+    "adobe": ["adobe.com"],
+    "fedex": ["fedex.com"],
+    "ups": ["ups.com"],
+    "dhl": ["dhl.com"],
+    "usps": ["usps.com"],
+    "irs": ["irs.gov"]
+  },
+  "free_mail_domains": [
+    "gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "aol.com",
+    "icloud.com", "protonmail.com", "proton.me", "live.com", "msn.com",
+    "mail.com", "zoho.com", "gmx.com"
+  ],
+  "n8n": {
+    "webhook_path": "/webhook/phishing-analysis",
+    "flag_verdicts": ["malicious", "suspicious"],
+    "risk_threshold": 40,
+    "description": "Binary mapping applied to the REAL n8n workflow response (evaluate.py --mode n8n). flagged when the workflow's AI verdict is Malicious or Suspicious, or when its risk_score >= 40 (the workflow's own 'Suspicious' boundary). This tests the production pipeline: FastAPI parser -> VirusTotal/OTX/AbuseIPDB/WHOIS enrichment -> Groq LLM verdict -> risk score."
+  }
+}

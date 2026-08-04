@@ -449,6 +449,7 @@ async def get_investigation(investigation_id: str):
              "'verdict', verdict, "
              "'severity', severity, "
              "'riskScore', risk_score, "
+             "'risk_score', risk_score, "
              "'mitreTechniques', COALESCE(mitre_techniques, '[]'::jsonb), "
              "'iocs', COALESCE(iocs, '{}'::jsonb), "
              "'aiSummary', COALESCE(ai_summary, ''), "

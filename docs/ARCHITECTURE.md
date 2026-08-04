@@ -63,14 +63,16 @@ The FastAPI service is expected to return structured fields: `from`, `to`, `subj
 - Picks `primary_domain`, `primary_ip`, `primary_url` (first of each list) — these are what the enrichment calls below actually query.
 
 ### 4. VirusTotal
-`GET https://www.virustotal.com/api/v3/domains/{primary_domain}`, predefined `virusTotalApi` credential, `neverError: true` (fail-open on HTTP errors), 15s timeout. Falls back to `example.com` if no domain was extracted.
+`GET https://www.virustotal.com/api/v3/domains/{primary_domain}`, predefined `virusTotalApi` credential, `neverError: true` (fail-open on HTTP errors), 15s timeout. The URL is built from the first usable extracted domain (junk like `smtp.mailfrom` / `example.*` placeholders filtered out), falling back to the URL host if no clean domain exists. If no IOC can be checked the URL is empty and the node errors out — the transform below records that as an error instead of silently reporting `Unknown / 0 / 0%`.
 
 ### 5. VT Transform
-Reduces the raw VT response to `{ source, reputation, detections, confidence, category }`:
-- `reputation`: "Trusted" if VT's numeric reputation is `> 0`, else "Unknown".
+Reduces the raw VT response to `{ source, reputation, detections, total_engines, confidence, category, checked, error }`:
+- `reputation`: `Malicious` if any malicious detections, `Suspicious` if only suspicious detections, `Trusted` if VT's numeric reputation is `> 0`, `Clean` if VT scanned the IOC (`total > 0`) and nothing was flagged, else `Unknown` (only when there is genuinely no VT data).
 - `detections`: `malicious + suspicious` counts from `last_analysis_stats`.
-- `confidence`: `harmless / total * 100`, rounded.
-- `category`: "Malware" if any malicious detections, else "Benign".
+- `total_engines`: all engines that scanned the IOC (`malicious + suspicious + harmless + undetected`).
+- `confidence`: percentage of engines agreeing with the reputation verdict — `flagged / total` when flagged, `(total - flagged) / total` when clean (e.g. `0/91` → 100%).
+- `category`: "Malware" / "Suspicious" / "Benign" / "No data".
+- `checked`: the domain VT actually looked up; `error`: API message when the lookup failed.
 
 ### 6. AbuseIPDB
 `GET https://api.abuseipdb.com/api/v2/check?ipAddress={primary_ip}&maxAgeInDays=90`, generic HTTP header auth, fail-open, 15s timeout.
@@ -79,12 +81,13 @@ Reduces the raw VT response to `{ source, reputation, detections, confidence, ca
 `GET https://otx.alienvault.com/api/v1/indicators/domain/{primary_domain}/general`, predefined `alienVaultApi` credential, fail-open, 15s timeout.
 
 ### 8. OTX Transform
-Reduces the OTX response to `{ source, reputation, detections, confidence, category, mitre, pulse_names }`:
-- `reputation`: "Suspicious" if `pulse_info.count > 0`, else "Unknown".
+Reduces the OTX response to `{ source, reputation, detections, confidence, category, pulse_count, indicator, top_pulses, error }`:
+- `reputation`: "Suspicious" if `pulse_info.count > 0`, "Neutral" when OTX responded but has no pulses for the indicator, else "Unknown".
 - `detections`: pulse count.
-- `confidence`: flat 85 if any pulses exist, else 0.
-- `mitre`: MITRE technique IDs flattened out of matching pulses.
-- `pulse_names`: names of up to 3 matching threat pulses.
+- `confidence`: `min(pulse_count * 10, 100)`.
+- `indicator`: the domain OTX actually looked up.
+- `top_pulses`: up to 3 matching threat pulses (`id`, `name`, `author`, `tags`).
+- `error`: API message when the lookup failed (vs. a legit `0`-pulse result).
 
 ### 9. WHOIS
 `GET https://rdap.org/domain/{primary_domain}` — public RDAP lookup, no auth, fail-open, 15s timeout.
@@ -122,7 +125,7 @@ Backed by the **Groq Chat Model** node (`llama-3.3-70b-versatile`), wired in as 
 - Computes a `report_path` (`/reports/{investigation_id}.md`) — the markdown report itself isn't generated in this workflow, this is a placeholder path for a future report-writer node.
 
 ### 14. Threat Intel Summary
-`n8n-nodes-base.code` — pulls the transformed VT/OTX results plus the raw AbuseIPDB response and assembles the final 3-source `threatIntel` array shown on the investigation detail page: `{ source: "VT"|"OTX"|"AIP", reputation, detections, confidence, category }`. For AbuseIPDB specifically, `reputation` is "Suspicious" if `abuseConfidenceScore > 0` else "Clean", and `confidence` is `100 - abuseConfidenceScore`.
+`n8n-nodes-base.code` — pulls the transformed VT/OTX results plus the raw AbuseIPDB response and assembles the final 3-source `threatIntel` array shown on the investigation detail page: `{ source: "VT"|"OTX"|"AIP", reputation, detections, confidence, category, checked, error }` plus per-source detail (`totalEngines`, `pulseCount`, `abuseConfidenceScore`, ...). Real API responses are preserved — a domain scanned by 91 engines with 0 detections shows `Clean / 0 / 91 / 100%` instead of `Unknown / 0 / 0%`, and a source that genuinely failed carries its `error` message. For AbuseIPDB specifically, `reputation` is "Suspicious" if `abuseConfidenceScore > 0` else "Clean", and `confidence` is `100 - abuseConfidenceScore`.
 
 ### 15. Save to Postgres
 `n8n-nodes-base.postgres` — parameterized `INSERT INTO investigations (...)` (see `DATABASE_SCHEMA.sql`). JSON/array fields (`mitre_techniques`, `iocs`, `threat_intel`, `timeline`, `recommendations`) are `JSON.stringify`'d and cast to `jsonb` in the query. `alwaysOutputData: true` so a write failure still lets the response flow continue.

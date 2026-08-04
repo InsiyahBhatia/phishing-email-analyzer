@@ -27,6 +27,7 @@ function repColor(rep: string) {
   const r = (rep || '').toLowerCase();
   if (r === 'malicious' || r === 'suspicious') return 'text-red-400';
   if (r === 'clean' || r === 'trusted') return 'text-emerald-400';
+  if (r === 'neutral') return 'text-sky-400';
   return 'text-zinc-300';
 }
 
@@ -34,21 +35,38 @@ function repBg(rep: string) {
   const r = (rep || '').toLowerCase();
   if (r === 'malicious' || r === 'suspicious') return 'bg-red-500/10';
   if (r === 'clean' || r === 'trusted') return 'bg-emerald-500/10';
+  if (r === 'neutral') return 'bg-sky-500/10';
   return 'bg-zinc-500/10';
 }
 
+// Reputation severity for aggregation — worst case seen wins (SOC-relevant).
+const REP_RANK: Record<string, number> = {
+  Malicious: 4,
+  Suspicious: 3,
+  Trusted: 2,
+  Clean: 2,
+  Neutral: 2, // checked & found nothing — more informative than Unknown
+  Unknown: 1,
+};
+
+function worseRep(a: string, b: string): string {
+  if (!a) return b || 'Unknown';
+  if (!b) return a;
+  return (REP_RANK[b] || 0) > (REP_RANK[a] || 0) ? b : a;
+}
+
 function aggregate(investigations: any[]): AggregatedSource[] {
-  const map: Record<string, { conf: number; det: number; count: number; lastRep: string }> = {};
+  const map: Record<string, { conf: number; det: number; count: number; rep: string }> = {};
 
   for (const inv of investigations) {
     const intel = inv.threatIntel || inv.threat_intel || [];
     for (const s of intel) {
       const key = s.source;
-      if (!map[key]) map[key] = { conf: 0, det: 0, count: 0, lastRep: '' };
-      map[key].conf += s.confidence ?? 0;
-      map[key].det += s.detections ?? 0;
+      if (!map[key]) map[key] = { conf: 0, det: 0, count: 0, rep: '' };
+      map[key].conf += Number(s.confidence) || 0;
+      map[key].det += Number(s.detections) || 0;
       map[key].count += 1;
-      map[key].lastRep = s.reputation || map[key].lastRep;
+      map[key].rep = worseRep(map[key].rep, String(s.reputation || 'Unknown'));
     }
   }
 
@@ -57,7 +75,7 @@ function aggregate(investigations: any[]): AggregatedSource[] {
     short: SHORT[source] || source.slice(0, 3).toUpperCase(),
     avgConfidence: v.count > 0 ? Math.round(v.conf / v.count) : 0,
     totalDetections: v.det,
-    reputation: v.lastRep,
+    reputation: v.rep || 'Unknown',
     count: v.count,
   }));
 }
@@ -98,7 +116,9 @@ export function ThreatIntelSummary() {
     <div className="rounded-lg border border-white/[0.04] bg-[#0B1120] flex flex-col h-full">
       <div className="p-5">
         <h3 className="text-[11px] font-bold text-white uppercase tracking-wider">Threat Intelligence Summary</h3>
-        <p className="text-[10px] text-zinc-400 mt-1">Aggregated across {data[0]?.count || 0} investigations</p>
+        <p className="text-[10px] text-zinc-400 mt-1">
+          Aggregated across {data.reduce((m, d) => Math.max(m, d.count), 0)} investigations
+        </p>
       </div>
       <div className="flex-1 overflow-x-auto">
         <table className="w-full text-sm">

@@ -51,45 +51,45 @@ export default function Dashboard() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <StatCard 
               label="Total Investigations" 
-              value={stats.totalInvestigations || 33} 
+              value={stats.totalInvestigations} 
               tone="default" 
-              trend="12%" 
+              trend={`${stats.totalInvestigations} total`} 
               trendDirection="up"
               icon={<FileText size={20} />} 
               delay={0} 
             />
             <StatCard 
               label="Malicious" 
-              value={stats.malicious || 21} 
+              value={stats.malicious} 
               tone="critical" 
-              trend="18%"
+              trend={`${Math.round((stats.malicious / (stats.totalInvestigations || 1)) * 100)}%`}
               trendDirection="up"
               icon={<ShieldAlert size={20} />} 
               delay={0.05} 
             />
             <StatCard 
               label="Suspicious" 
-              value={stats.suspicious || 12} 
+              value={stats.suspicious} 
               tone="warning" 
-              trend="5%"
+              trend={`${Math.round((stats.suspicious / (stats.totalInvestigations || 1)) * 100)}%`}
               trendDirection="down"
               icon={<AlertTriangle size={20} />} 
               delay={0.1} 
             />
             <StatCard 
               label="Safe" 
-              value={stats.safe || 0} 
+              value={stats.safe} 
               tone="success" 
-              trend="0%"
+              trend={`${Math.round((stats.safe / (stats.totalInvestigations || 1)) * 100)}%`}
               trendDirection="flat"
               icon={<CheckCircle size={20} />} 
               delay={0.15} 
             />
             <StatCard 
               label="Avg Risk Score" 
-              value={<>76 <span className="text-sm font-normal text-zinc-300">/ 100</span></>} 
+              value={<>{stats.averageRiskScore} <span className="text-sm font-normal text-zinc-300">/ 100</span></>} 
               tone="primary" 
-              trend="8 pts"
+              trend="Avg risk"
               trendDirection="up"
               icon={<LineChart size={20} />} 
               delay={0.2} 

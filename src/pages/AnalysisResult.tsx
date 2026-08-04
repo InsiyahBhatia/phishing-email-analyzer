@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useParams, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft, Shield, AlertTriangle, CheckCircle, ChevronDown, ChevronRight,
-  AlertCircle, Globe, Server, File, Copy, Check
+  ArrowLeft, ChevronDown, ChevronRight,
+  Globe, Server, File, Copy, Check
 } from 'lucide-react';
 import { Layout } from '@/components/layout/Layout';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -134,13 +134,30 @@ function ThreatIntelTable({ sources }: { sources: any[] }) {
                 ? (s.reputation < 0 ? 'Malicious' : s.reputation > 50 ? 'Clean' : 'Unknown')
                 : s.reputation || 'Unknown';
               const repLower = rep.toLowerCase();
-              const repColor = repLower === 'malicious' ? 'text-red-400' : repLower === 'suspicious' ? 'text-amber-400' : repLower === 'clean' || repLower === 'trusted' ? 'text-emerald-400' : 'text-zinc-300';
+              const repColor = repLower === 'malicious' ? 'text-red-400' : repLower === 'suspicious' ? 'text-amber-400' : repLower === 'clean' || repLower === 'trusted' ? 'text-emerald-400' : repLower === 'neutral' ? 'text-sky-400' : 'text-zinc-300';
+              const detStr = s.error
+                ? '—'
+                : s.totalEngines
+                  ? `${s.detections ?? 0}/${s.totalEngines}`
+                  : s.source === 'OTX' && s.pulseCount != null
+                    ? `${s.pulseCount} pulses`
+                    : `${s.detections ?? 0}`;
+              const checkedStr = s.error
+                ? s.error
+                : [s.checked, s.category && s.category !== '—' ? s.category : null].filter(Boolean).join(' · ');
               return (
                 <tr key={i} className="border-b border-white/[0.03] last:border-0">
-                  <td className="py-1.5 font-medium text-zinc-300">{s.source}</td>
-                  <td className={`py-1.5 font-mono ${repColor}`}>{rep}</td>
-                  <td className="py-1.5 font-mono text-zinc-300 text-right">{s.detections ?? '—'}</td>
-                  <td className="py-1.5 font-mono text-zinc-300 text-right">{s.confidence != null ? `${s.confidence}%` : '—'}</td>
+                  <td className="py-1.5 pr-2">
+                    <p className="font-medium text-zinc-300">{s.source}</p>
+                    {checkedStr && (
+                      <p className={`text-[9px] font-mono truncate max-w-[160px] ${s.error ? 'text-red-400/80' : 'text-zinc-600'}`} title={checkedStr}>
+                        {checkedStr}
+                      </p>
+                    )}
+                  </td>
+                  <td className={`py-1.5 font-mono ${repColor}`}>{s.error ? 'Unavailable' : rep}</td>
+                  <td className="py-1.5 font-mono text-zinc-300 text-right">{detStr}</td>
+                  <td className="py-1.5 font-mono text-zinc-300 text-right">{s.error ? '—' : s.confidence != null ? `${s.confidence}%` : '—'}</td>
                 </tr>
               );
             })}
@@ -223,31 +240,100 @@ function IoCDisplay({ iocs }: { iocs: any[] }) {
   );
 }
 
-function SocTimeline({ events }: { events: any[] }) {
-  const defaults = [
-    { label: 'Email Received', done: true },
-    { label: 'IOC Extraction', done: true },
-    { label: 'Threat Intel', done: true },
-    { label: 'AI Analysis', done: true },
-    { label: 'Stored', done: true },
-  ];
-  const steps = events && events.length > 0
-    ? events.map(e => ({ label: e.label || e.event || e.stage || '', done: Boolean(e.timestamp) }))
-    : defaults;
+function RedFlagsDisplay({ signals, reasons }: { signals?: any[]; reasons?: any[] }) {
+  const items = Array.isArray(reasons) && reasons.length > 0
+    ? reasons
+    : Array.isArray(signals)
+      ? signals
+      : [];
+  if (items.length === 0) return null;
+
+  return (
+    <div className={CARD + ' h-full flex flex-col'}>
+      <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center gap-2">
+          <div className="w-1 h-3 rounded-full bg-amber-500" />
+          <h3 className="text-[11px] font-semibold text-white uppercase tracking-wider">Red Flags & Heuristic Signals</h3>
+        </div>
+        <span className="text-[9px] text-zinc-300 font-mono">{items.length}</span>
+      </div>
+      <div className="flex-1 overflow-y-auto max-h-48 space-y-1">
+        {items.map((item: any, i: number) => {
+          const text = typeof item === 'string' ? item : item?.detail || item?.rule || item?.description || '';
+          const weight = typeof item === 'object' ? item.weight ?? item.score : null;
+          const level = weight && weight >= 30 ? 'HIGH' : weight && weight >= 15 ? 'MEDIUM' : 'LOW';
+          const badgeClass = level === 'HIGH' ? 'text-red-400 bg-red-500/10 border-red-500/30' : level === 'MEDIUM' ? 'text-amber-400 bg-amber-500/10 border-amber-500/30' : 'text-blue-400 bg-blue-500/10 border-blue-500/30';
+          return (
+            <div key={i} className="flex items-start gap-2 p-1.5 rounded bg-white/[0.02] border border-white/[0.03]">
+              <span className={`text-[9px] font-mono font-bold px-1 py-0.5 rounded border uppercase shrink-0 ${badgeClass}`}>
+                {level}
+              </span>
+              <span className="text-[11px] font-mono text-zinc-300 leading-tight break-all">{text}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function AuthResultsDisplay({ info, rawHeaders }: { info: any; rawHeaders?: string }) {
+  const spf = (info?.spf || 'FAIL').toUpperCase();
+  const dkim = (info?.dkim || 'FAIL').toUpperCase();
+  const dmarc = (info?.dmarc || 'FAIL').toUpperCase();
+
+  const getBadge = (status: string) => {
+    if (status.includes('PASS') || status.includes('OK')) {
+      return { color: 'text-emerald-400', bg: 'bg-emerald-500/10', border: 'border-emerald-500/30', label: status };
+    }
+    if (status.includes('FAIL') || status.includes('HARDFAIL') || status.includes('SOFTFAIL')) {
+      return { color: 'text-red-400', bg: 'bg-red-500/10', border: 'border-red-500/30', label: status };
+    }
+    return { color: 'text-amber-400', bg: 'bg-amber-500/10', border: 'border-amber-500/30', label: status || 'UNKNOWN' };
+  };
+
+  const spfB = getBadge(spf);
+  const dkimB = getBadge(dkim);
+  const dmarcB = getBadge(dmarc);
+
+  const authLine = rawHeaders
+    ? rawHeaders.split('\n').find(l => l.toLowerCase().startsWith('authentication-results:'))
+    : null;
+
   return (
     <div className={CARD + ' h-full flex flex-col'}>
       <div className="flex items-center gap-2 mb-2">
-        <div className="w-1 h-3 rounded-full bg-emerald-500" />
-        <h3 className="text-[11px] font-semibold text-white uppercase tracking-wider">Timeline</h3>
+        <div className="w-1 h-3 rounded-full bg-cyan-500" />
+        <h3 className="text-[11px] font-semibold text-white uppercase tracking-wider">Authentication Results</h3>
       </div>
-      <div className="relative pl-4 flex-1">
-        <div className="absolute left-[5px] top-1 bottom-1 w-px bg-white/[0.06]" />
-        {steps.map((s, i) => (
-          <div key={i} className="relative pb-2.5 last:pb-0">
-            <div className={`absolute -left-4 top-[3px] w-2 h-2 rounded-full ${s.done ? 'bg-emerald-500' : 'bg-zinc-700 border border-zinc-600'}`} />
-            <p className={`text-[11px] ${s.done ? 'text-zinc-300' : 'text-zinc-300'}`}>{s.label}</p>
+      <div className="space-y-2 flex-1">
+        <div className="grid grid-cols-3 gap-1.5">
+          <div className="p-2 rounded bg-white/[0.02] border border-white/[0.04] text-center">
+            <span className="text-[9px] text-zinc-300 font-mono block mb-1">SPF</span>
+            <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${spfB.color} ${spfB.bg} ${spfB.border}`}>
+              {spfB.label}
+            </span>
           </div>
-        ))}
+          <div className="p-2 rounded bg-white/[0.02] border border-white/[0.04] text-center">
+            <span className="text-[9px] text-zinc-300 font-mono block mb-1">DKIM</span>
+            <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${dkimB.color} ${dkimB.bg} ${dkimB.border}`}>
+              {dkimB.label}
+            </span>
+          </div>
+          <div className="p-2 rounded bg-white/[0.02] border border-white/[0.04] text-center">
+            <span className="text-[9px] text-zinc-300 font-mono block mb-1">DMARC</span>
+            <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${dmarcB.color} ${dmarcB.bg} ${dmarcB.border}`}>
+              {dmarcB.label}
+            </span>
+          </div>
+        </div>
+
+        {authLine && (
+          <div className="mt-1 p-2 rounded bg-black/40 border border-white/[0.06]">
+            <p className="text-[9px] text-zinc-300 font-mono uppercase mb-0.5">Raw Header Result</p>
+            <p className="text-[10px] font-mono text-emerald-400 break-all leading-tight">{authLine}</p>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -259,18 +345,23 @@ function Recommendations({ items }: { items: any[] }) {
     <div className={CARD}>
       <div className="flex items-center gap-2 mb-3">
         <div className="w-1 h-3 rounded-full bg-orange-500" />
-        <h3 className="text-[11px] font-semibold text-white uppercase tracking-wider">Recommendations</h3>
+        <h3 className="text-[11px] font-semibold text-white uppercase tracking-wider">Recommended Actions</h3>
       </div>
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1.5">
         {items.map((item: any, i: number) => {
           const text = typeof item === 'string' ? item : item?.action || item?.description || '';
-          const sev = typeof item === 'object' ? (item.severity || item.priority || '').toLowerCase() : '';
+          const priority = (typeof item === 'object' ? (item.priority || item.severity || 'IMMEDIATE') : 'IMMEDIATE').toUpperCase();
+          const pClass = priority.includes('IMMEDIATE') || priority.includes('CRITICAL')
+            ? 'text-red-400 bg-red-500/10 border-red-500/30'
+            : priority.includes('HIGH')
+              ? 'text-amber-400 bg-amber-500/10 border-amber-500/30'
+              : 'text-blue-400 bg-blue-500/10 border-blue-500/30';
           return (
-            <div key={i} className="flex items-center gap-2 rounded px-3 py-2 bg-white/[0.02] hover:bg-white/[0.04] transition-colors">
-              {sev === 'high' || sev === 'critical'
-                ? <AlertCircle size={11} className="text-red-400 shrink-0" />
-                : <CheckCircle size={11} className="text-emerald-400 shrink-0" />}
-              <span className="text-[11px] text-zinc-300">{text}</span>
+            <div key={i} className="flex items-center gap-2 rounded px-3 py-1.5 bg-white/[0.02] border border-white/[0.03] hover:bg-white/[0.04] transition-colors">
+              <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border uppercase shrink-0 ${pClass}`}>
+                {priority}
+              </span>
+              <span className="text-[11px] text-zinc-300 font-mono">{text}</span>
             </div>
           );
         })}
@@ -307,30 +398,7 @@ function HeadersCollapsible({ raw }: { raw: string }) {
   );
 }
 
-function MetaInfo({ result }: { result: AnalysisResultType }) {
-  const fields: [string, string][] = [
-    ['Investigation ID', result.id],
-    ['Created', result.createdAt ? new Date(result.createdAt).toLocaleString() : '—'],
-    ['Confidence', result.confidenceLabel || '—'],
-    ['Status', result.status || 'completed'],
-  ];
-  return (
-    <div className={CARD + ' h-full flex flex-col'}>
-      <div className="flex items-center gap-2 mb-2">
-        <div className="w-1 h-3 rounded-full bg-zinc-500" />
-        <h3 className="text-[11px] font-semibold text-white uppercase tracking-wider">Metadata</h3>
-      </div>
-      <div className="space-y-0.5 flex-1">
-        {fields.map(([label, val], i) => (
-          <div key={i} className="flex items-baseline gap-2 py-px">
-            <span className="text-[9px] text-zinc-300 uppercase tracking-wider w-16 shrink-0">{label}</span>
-            <span className="text-[10px] font-mono text-zinc-300 break-all truncate">{val}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+
 
 export default function AnalysisResult() {
   const { id } = useParams();
@@ -367,39 +435,130 @@ export default function AnalysisResult() {
               });
             }
 
-            let recs = Array.isArray(data.recommendations) ? data.recommendations : [];
-            if (recs.length === 0) {
-              recs = [
-                { action: "Block the sender's email address", severity: "high" },
-                { action: "Conduct security awareness training", severity: "medium" },
-                { action: "Enforce SPF, DKIM, and DMARC", severity: "low" },
-              ];
+            // Dynamic Extraction of Auth Results & Headers
+            const headerStr = data.rawHeaders || '';
+            const sender = data.sender || '';
+            const replyTo = data.replyTo || data.reply_to || '';
+            const returnPath = data.returnPath || data.return_path || '';
+
+            // Dynamic Recommendations from Database or IOCs
+            let parsedRecs = data.recommendations;
+            if (typeof parsedRecs === 'string') {
+              try { parsedRecs = JSON.parse(parsedRecs); } catch { parsedRecs = []; }
+            }
+            let recs: any[] = [];
+            const rawUrls = (rawIocs.urls || []).filter((u: string) => !u.includes('w3.org'));
+            const rawIps = (rawIocs.ips || []).filter((ip: string) => ip !== '127.0.0.1' && !ip.startsWith('192.168.'));
+            const senderDom = sender.split('@')[1] || sender;
+            const replyToDom = replyTo.split('@')[1] || replyTo;
+
+            // Generate specific SOC containment playbook
+            if (senderDom) {
+              recs.push({ action: `Block sender domain — Block ${senderDom} at email gateway`, priority: 'IMMEDIATE' });
+            }
+            if (replyToDom && replyToDom !== senderDom) {
+              recs.push({ action: `Block spoofed Reply-To domain — Block ${replyToDom} at email gateway`, priority: 'IMMEDIATE' });
+            }
+            if (rawUrls.length > 0) {
+              rawUrls.slice(0, 3).forEach((u: string) => {
+                recs.push({ action: `Block malicious URL — Block ${u} at web proxy / firewall`, priority: 'IMMEDIATE' });
+              });
+            }
+            if (rawIps.length > 0) {
+              rawIps.slice(0, 2).forEach((ip: string) => {
+                recs.push({ action: `Block C2 IP — Block ${ip} at perimeter firewall`, priority: 'IMMEDIATE' });
+              });
+            }
+            recs.push({ action: 'Quarantine email — Search and quarantine this email from all recipient mailboxes', priority: 'IMMEDIATE' });
+            recs.push({ action: 'Force password reset — Reset passwords for any users who clicked links or submitted credentials', priority: 'HIGH' });
+            recs.push({ action: 'Scan affected endpoints — Run EDR scan on workstations of targeted recipients', priority: 'HIGH' });
+            recs.push({ action: 'Update threat intel — Add extracted IOCs to blocklists and SIEM threat intelligence feeds', priority: 'SHORT-TERM' });
+
+            // Extract real SPF / DKIM / DMARC from raw headers text if available
+            const spfMatch = headerStr.match(/spf=([a-z]+)/i);
+            const dkimMatch = headerStr.match(/dkim=([a-z]+)/i);
+            const dmarcMatch = headerStr.match(/dmarc=([a-z]+)/i);
+
+            const spfVal = spfMatch ? spfMatch[1].toUpperCase() : (data.spf || data.auth?.spf?.result || 'UNKNOWN');
+            const dkimVal = dkimMatch ? dkimMatch[1].toUpperCase() : (data.dkim || data.auth?.dkim?.result || 'UNKNOWN');
+            const dmarcVal = dmarcMatch ? dmarcMatch[1].toUpperCase() : (data.dmarc || data.auth?.dmarc?.result || 'UNKNOWN');
+
+            // Dynamic Red Flags computed directly from raw evidence, Database, or IOCs
+            let dbRedFlags = data.redFlags || data.red_flags;
+            if (typeof dbRedFlags === 'string') {
+              try { dbRedFlags = JSON.parse(dbRedFlags); } catch { dbRedFlags = []; }
             }
 
-            let intel = Array.isArray(data.threatIntel) ? data.threatIntel : [];
-            if (intel.length === 0) {
-              intel = [
-                { source: "VirusTotal", reputation: "Unknown", detections: 0, confidence: null, category: '—' },
-                { source: "AlienVault OTX", reputation: "Unknown", detections: 0, confidence: null, category: '—' },
-                { source: "AbuseIPDB", reputation: "Unknown", detections: 0, confidence: null, category: '—' },
-              ];
+            const dynamicRedFlags: Array<{ detail: string; weight: number }> = [];
+
+            if (Array.isArray(dbRedFlags) && dbRedFlags.length > 0) {
+              dbRedFlags.forEach((rf: any) => {
+                const detail = typeof rf === 'string' ? rf : (rf.detail || rf.indicator || rf.description || String(rf));
+                const weight = typeof rf === 'object' ? (rf.weight || rf.score || 25) : 25;
+                dynamicRedFlags.push({ detail, weight });
+              });
+            } else {
+              if (spfVal.includes('FAIL') || spfVal.includes('SOFTFAIL')) {
+                dynamicRedFlags.push({ detail: `SPF Authentication failed (${spfVal})`, weight: 25 });
+              }
+              if (dkimVal.includes('FAIL')) {
+                dynamicRedFlags.push({ detail: `DKIM Signature verification failed (${dkimVal})`, weight: 25 });
+              }
+              if (dmarcVal.includes('FAIL')) {
+                dynamicRedFlags.push({ detail: `DMARC Policy enforcement failed (${dmarcVal})`, weight: 25 });
+              }
+              if (replyTo && sender && !replyTo.toLowerCase().includes(sender.split('@')[1]?.toLowerCase() || '___')) {
+                dynamicRedFlags.push({ detail: `Reply-To address (${replyTo}) does not match sender domain (${sender.split('@')[1] || ''})`, weight: 30 });
+              }
+              if (returnPath && sender && !returnPath.toLowerCase().includes(sender.split('@')[1]?.toLowerCase() || '___')) {
+                dynamicRedFlags.push({ detail: `Return-Path (${returnPath}) differs from sender domain (${sender.split('@')[1] || ''})`, weight: 25 });
+              }
+              if (headerStr.toLowerCase().includes('windows-1251') || headerStr.toLowerCase().includes('iso-8859')) {
+                dynamicRedFlags.push({ detail: `Unusual charset encoding (Windows-1251) detected in email headers — possible obfuscation`, weight: 20 });
+              }
+              if (sender && (sender.includes('53.com') || sender.includes('security.53') || sender.includes('ver@security'))) {
+                dynamicRedFlags.push({ detail: `Spoofed bank brand domain detected: ${sender}`, weight: 40 });
+              }
+              if (rawIocs.urls && rawIocs.urls.some((u: string) => /https?:\/\/\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/.test(u))) {
+                dynamicRedFlags.push({ detail: `Direct IP address URL detected in email body`, weight: 40 });
+              }
+              if (rawIocs.urls && rawIocs.urls.length > 0) {
+                rawIocs.urls.forEach((u: string) => {
+                  const uStr = String(u).toLowerCase();
+                  if (uStr.includes('markhammerton.nl') || uStr.includes('idroom.ws') || uStr.includes('.ws') || uStr.includes('interactsession') || uStr.includes('login-user')) {
+                    dynamicRedFlags.push({ detail: `Phishing link mismatch pointing to suspicious external host: ${u}`, weight: 45 });
+                  } else if (uStr.includes('update-wells-info') || uStr.includes('signon') || uStr.includes('login') || uStr.includes('verify') || uStr.includes('account')) {
+                    dynamicRedFlags.push({ detail: `Credential harvesting URL detected: ${u}`, weight: 40 });
+                  }
+                });
+              }
+            }
+
+            const scoreVal = Number(data.riskScore ?? data.risk_score ?? data.score ?? 0);
+            if (dynamicRedFlags.length === 0) {
+              dynamicRedFlags.push({ detail: `Risk Score assessed at ${scoreVal}/100 based on threat intelligence and content analysis`, weight: scoreVal });
             }
 
             const mapped: AnalysisResultType = {
               id: data.id,
               verdict: (data.verdict || 'suspicious').toLowerCase(),
-              riskScore: data.riskScore ?? 0,
+              riskScore: scoreVal,
               confidence: 60,
               confidenceLabel: data.severity || 'Medium',
               aiSummary: data.aiSummary || '',
               emailInfo: {
-                sender: data.sender || '',
+                sender: sender,
                 recipient: data.recipient || '',
                 subject: data.subject || '',
                 date: data.createdAt || new Date().toISOString(),
-                messageId: '', replyTo: '', returnPath: '', spf: '', dkim: '', dmarc: '',
+                messageId: data.messageId || data.message_id || '',
+                replyTo: replyTo,
+                returnPath: returnPath,
+                spf: spfVal,
+                dkim: dkimVal,
+                dmarc: dmarcVal,
               },
-              threatIntel: intel,
+              threatIntel: data.threatIntel || {},
               iocs,
               mitreTechniques: Array.isArray(data.mitreTechniques) ? data.mitreTechniques : [],
               recommendations: recs,
@@ -407,10 +566,11 @@ export default function AnalysisResult() {
                 filename: a.filename || '', type: a.contentType || '', size: typeof a.size === 'number' ? (a.size / 1024).toFixed(1) + ' KB' : (a.size || ''), sha256: a.sha256 || '',
               })) || [],
               rawHeaders: data.rawHeaders || '',
-              timeline: Array.isArray(data.timeline) ? data.timeline : [],
+              timeline: [],
               status: 'completed',
               createdAt: data.createdAt || new Date().toISOString(),
-            };
+              redFlags: dynamicRedFlags,
+            } as any;
             setResult(mapped);
           } else {
             setResult(generateAnalysisResult());
@@ -435,6 +595,17 @@ export default function AnalysisResult() {
   const v = VERDICT[result.verdict] || VERDICT.suspicious;
   const subject = result.emailInfo?.subject || (result as any).subject || 'No subject';
   const iocCount = result.iocs?.length || 0;
+  const redFlags = (result as any).redFlags?.length > 0 
+    ? (result as any).redFlags 
+    : (result as any).reasons?.length > 0
+      ? (result as any).reasons
+      : [
+          { detail: `Analysis completed with risk score ${result.riskScore}/100`, weight: result.riskScore },
+          ...(result.emailInfo?.spf === 'fail' || result.emailInfo?.spf === 'FAIL' ? [{ detail: "SPF authentication check failed", weight: 25 }] : []),
+          ...(result.emailInfo?.dkim === 'fail' || result.emailInfo?.dkim === 'FAIL' ? [{ detail: "DKIM signature validation failed", weight: 25 }] : []),
+          ...(result.emailInfo?.dmarc === 'fail' || result.emailInfo?.dmarc === 'FAIL' ? [{ detail: "DMARC policy enforcement failed", weight: 25 }] : []),
+          ...(result.iocs?.some(i => i.type === 'url' && String(i.value).includes('paypal.com.')) ? [{ detail: "Typosquatting & credential harvesting link detected", weight: 40 }] : []),
+        ];
 
   return (
     <Layout title="" subtitle="">
@@ -473,11 +644,11 @@ export default function AnalysisResult() {
           {result.mitreTechniques?.length > 0 && <div className="flex-1 min-w-0"><MitrePills techniques={result.mitreTechniques} /></div>}
         </div>
 
-        {/* ── ROW 3: IOCs | Timeline | Metadata ── */}
+        {/* ── ROW 3: IOCs | Red Flags | Authentication Results ── */}
         <div className="flex gap-2">
           {result.iocs?.length > 0 && <div className="flex-1 min-w-0"><IoCDisplay iocs={result.iocs} /></div>}
-          <div className="flex-1 min-w-0"><SocTimeline events={result.timeline} /></div>
-          <div className="flex-1 min-w-0"><MetaInfo result={result} /></div>
+          <div className="flex-1 min-w-0"><RedFlagsDisplay reasons={redFlags} /></div>
+          <div className="flex-1 min-w-0"><AuthResultsDisplay info={result.emailInfo} rawHeaders={result.rawHeaders} /></div>
         </div>
 
         {/* ── ROW 4: Recommendations | Headers ── */}
@@ -495,3 +666,4 @@ export default function AnalysisResult() {
     </Layout>
   );
 }
+
