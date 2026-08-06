@@ -52,7 +52,39 @@ flowchart TD
 
 ---
 
-## Stack
+## Architecture & System Design
+
+![PhishScope AI End-to-End Circular SOC Architecture](screenshots/system-architecture-v4.png)
+
+### 3-Tier SOC Workflow Explanation
+PhishScope AI utilizes a decoupled, resilient 3-tier architecture for processing email threat intelligence:
+
+1. **Presentation Tier (Vite + React 19 SOC Console)**:
+   - Provides a real-time Security Operations Center (SOC) dashboard.
+   - Allows security analysts to upload raw `.eml` files and inspect threat histories, IOC extraction summaries, MITRE ATT&CK mappings, and risk metrics.
+2. **Workflow Orchestration Tier (n8n Engine)**:
+   - Serves as the central orchestration pipeline.
+   - Ingests raw email payloads via Webhooks, coordinates parsing, triggers multi-feed Threat Intelligence queries, sends context prompts to LLM AI agents, and routes incidents based on calculated risk scores.
+3. **Component & Services Tier (FastAPI, Threat Hub, Groq LLM, PostgreSQL & Alerting)**:
+   - **FastAPI Email Parser**: Decodes raw MIME body text, headers, and attachments into clean JSON.
+   - **Threat Intel Hub**: Queries VirusTotal, AbuseIPDB, AlienVault OTX, and WHOIS/RDAP in parallel to extract real-time reputation scores.
+   - **Groq LLM Service (`llama-3.3-70b-versatile`)**: Synthesizes threat signals and returns structured AI reasoning and risk scoring.
+   - **Persistence & Dispatch**: Stores complete analysis reports in PostgreSQL database and routes high-risk alerts (`Risk Score >= 70`) directly to Slack `#phishing-alerts`.
+
+---
+
+## Evaluation & Benchmark Performance
+
+![PhishScope AI Detection Verification & Accuracy Analysis](screenshots/performance-metrics.png)
+
+### Performance Charts & Quantitative Audit Explanation
+To rigorously measure detection accuracy, PhishScope AI was benchmarked across three separate evaluation sets using an automated evaluation harness:
+
+* **Offline Heuristic Baseline (592 samples)**: Evaluated standard static rule engine heuristics. Achieved high **Precision (96.5%)**, but struggled with obfuscated/novel phishing threats (**Recall / Catch Rate: 47.9%**, **F1-Score: 0.641**, **Accuracy: 73.5%**).
+* **Production n8n AI Pipeline (38 validation samples)**: Fully enriched live AI pipeline using Groq `llama-3.3-70b`. Achieved **100.0% Precision**, **100.0% Recall (Catch Rate)**, **1.000 F1-Score**, and **100.0% Accuracy** (25 Phishing correctly flagged, 13 Legitimate correctly cleared, 0 False Positives/Negatives).
+* **Full Database Audit (171 live records)**: Comprehensive audit over live historical SOC database records. Demonstrated sustained real-world efficacy with **98.2% Precision**, **93.1% Recall**, **95.5% F1-Score**, and **94.2% Accuracy** (108 Phishing caught, 53 Legitimate cleared, 2 False Positives, 8 False Negatives).
+
+---
 
 **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, React Router, Axios, Recharts, Lucide Icons
 
@@ -284,8 +316,3 @@ Dark SOC console aesthetic with:
 - [Architecture](docs/ARCHITECTURE.md) — Node-by-node workflow walkthrough
 - [Database Schema](docs/DATABASE_SCHEMA.sql) — PostgreSQL table definition
 
----
-
-## License
-
-MIT
